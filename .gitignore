@@ -1,0 +1,15 @@
+# Python-generated files
+__pycache__/
+artifacts
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.env
+.env.local
+chroma_db
+# Virtual environments
+.venv
+.deepeval
+rerank_cache

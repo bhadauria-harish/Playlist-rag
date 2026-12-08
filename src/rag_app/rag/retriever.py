@@ -1,0 +1,92 @@
+from langchain_core.documents import Document
+from langsmith import traceable
+
+from rag_app.core.config import CANDIDATE_K
+from rag_app.rag.router import (
+    generate_fusion_queries,
+    generate_hypothetical_document,
+    generate_step_back_query,
+    generate_subquestions,
+)
+from rag_app.rag.store import bm25_docs, bm25_index, tokenize, vectorstore
+
+
+def document_key(doc: Document) -> str:
+    metadata = doc.metadata
+    source = metadata.get("source_file", "")
+    chunk = metadata.get("chunk_index", "")
+    if source and chunk != "":
+        return f"{source}:{chunk}"
+    return doc.page_content
+
+
+def unique_documents(document_lists: list[list[Document]]) -> list[Document]:
+    unique = {}
+    for documents in document_lists:
+        for doc in documents:
+            unique.setdefault(document_key(doc), doc)
+    return list(unique.values())
+
+
+def reciprocal_rank_fusion(
+    document_lists: list[list[Document]],
+    rrf_k: int = 60,
+) -> list[Document]:
+    fused_scores: dict[str, float] = {}
+    documents_by_key: dict[str, Document] = {}
+
+    for documents in document_lists:
+        for rank, doc in enumerate(documents, start=1):
+            key = document_key(doc)
+            fused_scores[key] = fused_scores.get(key, 0.0) + 1.0 / (rank + rrf_k)
+            documents_by_key[key] = doc
+
+    ranked_keys = sorted(fused_scores, key=fused_scores.get, reverse=True)
+    return [documents_by_key[key] for key in ranked_keys]
+
+
+def bm25_search(query: str, k: int = CANDIDATE_K) -> list[Document]:
+    if bm25_index is None or not bm25_docs:
+        return []
+
+    tokens = tokenize(query)
+    if not tokens:
+        return []
+
+    scores = bm25_index.get_scores(tokens)
+    ranked_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+    return [bm25_docs[i] for i in ranked_indices[:k] if scores[i] > 0]
+
+
+@traceable(name="retrieve_candidates")
+def retrieve_candidates(query: str) -> list[Document]:
+    """Hybrid search combining ChromaDB vector search and BM25 keyword search via RRF."""
+    vector_docs = vectorstore.similarity_search(query, k=CANDIDATE_K)
+    keyword_docs = bm25_search(query, k=CANDIDATE_K)
+    return reciprocal_rank_fusion([vector_docs, keyword_docs])[:CANDIDATE_K]
+
+
+@traceable(name="retrieve_with_strategy")
+def retrieve_with_strategy(question: str, strategy: str) -> list[Document]:
+    if strategy == "direct":
+        return retrieve_candidates(question)
+
+    if strategy == "hyde":
+        return retrieve_candidates(generate_hypothetical_document(question))
+
+    if strategy == "step_back":
+        broader_query = generate_step_back_query(question)
+        return unique_documents([
+            retrieve_candidates(question),
+            retrieve_candidates(broader_query),
+        ])
+
+    if strategy == "decomposition":
+        subquestions = generate_subquestions(question)
+        return unique_documents([retrieve_candidates(sq) for sq in subquestions])
+
+    if strategy == "rag_fusion":
+        queries = generate_fusion_queries(question)
+        return reciprocal_rank_fusion([retrieve_candidates(q) for q in queries])
+
+    raise ValueError(f"Unknown retrieval strategy: {strategy}")

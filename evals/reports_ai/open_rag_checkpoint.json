@@ -1,0 +1,66 @@
+{
+    "judge_model": "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+    "threshold": 0.7,
+    "completed_metrics": {
+        "a05df62ea48a2910912b66ae1d5f0e9b7957e19c8f459f41ddd03fabcf8045f7": {
+            "score": 0.5,
+            "passed": false
+        },
+        "e79e26f6b51a99f9c6e00a995f00fa9569f5981b667f130d9170b4deb8347ca8": {
+            "score": 0.0,
+            "passed": false
+        },
+        "5c679a06fce634e3abaf14a3c84f76f0e2346cfd279e7308a033d3d0a2775f7f": {
+            "score": 0.75,
+            "passed": true
+        },
+        "fc38de9e895f89627c433e7d8a17b7f912d5f88183423554bdbb0280cbd02ff1": {
+            "score": 0.8889,
+            "passed": true
+        },
+        "f9e726fb5696d7ec8d30e2dbcaacc2a6451a80eb8d470a24ad4ecc6fac12fea9": {
+            "score": 1.0,
+            "passed": true
+        },
+        "5a9171852a52dc71aa81f74efe523bdb77691d0224345bf43b4eba0ac7234fe8": {
+            "score": 0.5,
+            "passed": false
+        },
+        "1505f2d2278433f2727159654c5ca61edba1349a7317b156d07a37eda130f345": {
+            "score": 1.0,
+            "passed": true
+        },
+        "9593da6168fb929e634767c967d5b151c477a19e5bc1dadf560f11224996f9bd": {
+            "score": 0.0,
+            "passed": false
+        },
+        "9c32c4615c018773c8370df37e62eac3a3f05d5cebd3f02b64f0638bfded8d1e": {
+            "score": 0.5,
+            "passed": false
+        },
+        "edd96d002e8b5b87921ba07f84e4ad4d5c6794212d6a07b40d5898ffc77d5e84": {
+            "score": 0.6667,
+            "passed": false
+        },
+        "d115db815ca9cbfa3945d328f84eca54898b9091370ecdaf5359b444f5eac9ce": {
+            "score": 0.5,
+            "passed": false
+        },
+        "20ce695b61eae8d8a9090f4570ccfa9a77dc5d0a4046001a4be402efacfbef16": {
+            "score": 1.0,
+            "passed": true
+        },
+        "a3b5cba8a595721d60a800c3c22d4cb59b8bf808038686e47a1b163c5c45d277": {
+            "score": 1.0,
+            "passed": true
+        },
+        "818dc93cd442022747a7cb1e3fa38ef19d69f29f7330c517ed0b7a4c94b7d188": {
+            "score": 1.0,
+            "passed": true
+        },
+        "45d6914d58d60204dbc0c909dca5d938185df51d71e6551f8a2faebefe52c3f7": {
+            "score": 1.0,
+            "passed": true
+        }
+    }
+}
