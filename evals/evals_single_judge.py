@@ -1,11 +1,12 @@
+import contextvars
 import hashlib
 import json
+import logging
 import os
 import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from pathlib import Path
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -13,11 +14,27 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel, Field
 
-from rag_eval.config import ENV_FILE, REPORTS_DIR
-from rag_eval.sources.rag_basic import (
+try:
+    from langsmith import traceable
+except ImportError:
+    def traceable(*args, **kwargs):
+        def decorator(func):
+            return func
+        return decorator(args[0]) if args and callable(args[0]) else decorator
+
+from rag_app.core.config import (
+    ENV_FILE,
+    GOLDENS_DIR,
+    REPORTS_DIR,
+)
+from rag_app.rag.pipeline import (
     retrieve_and_compress,
     run_rag,
 )
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
+logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
 
 
 # --------------------------------------------------
@@ -26,20 +43,19 @@ from rag_eval.sources.rag_basic import (
 
 load_dotenv(ENV_FILE, override=True)
 
-JUDGE_MODEL = "gemini-3.1-flash-lite"
-EVAL_STAGE: Literal["compression", "both"] = "both"
+JUDGE_MODEL = "gemini-3.5-flash-lite"
 
-GOLDENS_FILE = (
-    Path(__file__).resolve().parents[1]
-    / "goldens"
-    / "retriever_goldens.json"
-)
+# "compression" -> Eval point 1 only (post-compression retrieval metrics)
+# "both"        -> Eval point 1 + Eval point 2 (adds Faithfulness & AnswerRelevancy)
+EVAL_STAGE: Literal["compression", "both"] = "compression"
+
+GOLDENS_FILE = GOLDENS_DIR / "retriever_goldens_campusX.json"
 
 REPORT_FILE = REPORTS_DIR / "single_judge_results.json"
 CHECKPOINT_FILE = REPORTS_DIR / "single_judge_checkpoint.json"
 
 THRESHOLD = 0.7
-TEST_GOLDENS = 5  # Set to None to run all goldens
+TEST_GOLDENS = None
 
 MAX_WORKERS = 2
 RETRY_ATTEMPTS = 2
@@ -74,7 +90,7 @@ class FullEvalResponse(CompressionEvalResponse):
 # GEMINI RATE LIMITER & CLIENT
 # --------------------------------------------------
 
-def wait_for_rate_limit():
+def wait_for_rate_limit() -> None:
     global last_request_time
 
     with request_lock:
@@ -134,6 +150,11 @@ Retrieved Context (Ordered by Rank):
 {formatted_context}{answer_block}"""
 
 
+@traceable(
+    name="gemini_single_call_judge",
+    run_type="llm",
+    metadata={"judge_model": JUDGE_MODEL, "judge_mode": "single_structured_call"},
+)
 def judge_single_call(
     client: genai.Client,
     query: str,
@@ -202,13 +223,16 @@ def load_checkpoint() -> dict:
 
     try:
         with open(CHECKPOINT_FILE, "r", encoding="utf-8") as file:
-            return json.load(file)
+            checkpoint = json.load(file)
+        if "completed" not in checkpoint:
+            checkpoint["completed"] = {}
+        return checkpoint
     except (json.JSONDecodeError, OSError):
         print("Invalid checkpoint. Starting a fresh checkpoint.")
         return {"completed": {}}
 
 
-def save_checkpoint(checkpoint: dict):
+def save_checkpoint(checkpoint: dict) -> None:
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     temp_file = CHECKPOINT_FILE.with_suffix(".tmp")
 
@@ -242,7 +266,7 @@ def get_cached_result(cache_key: str):
         return load_checkpoint()["completed"].get(cache_key)
 
 
-def store_result(cache_key: str, metrics: dict):
+def store_result(cache_key: str, metrics: dict) -> None:
     with checkpoint_lock:
         checkpoint = load_checkpoint()
         checkpoint["completed"][cache_key] = metrics
@@ -255,19 +279,53 @@ def store_result(cache_key: str, metrics: dict):
 
 def load_goldens() -> list[dict]:
     with open(GOLDENS_FILE, "r", encoding="utf-8") as file:
-        goldens = json.load(file)
+        data = json.load(file)
 
+    if isinstance(data, dict):
+        goldens = next((v for v in data.values() if isinstance(v, list)), [])
+    else:
+        goldens = data
+
+    normalized = []
     for index, golden in enumerate(goldens):
-        if "input" not in golden or "expected_output" not in golden:
+        if not isinstance(golden, dict):
             raise ValueError(f"Invalid golden record at index {index}")
 
-    return goldens[:TEST_GOLDENS] if TEST_GOLDENS is not None else goldens
+        query = (
+            golden.get("input")
+            or golden.get("question")
+            or golden.get("user_input")
+        )
+        expected = (
+            golden.get("expected_output")
+            or golden.get("ground_truth")
+            or golden.get("reference")
+            or golden.get("answer")
+        )
+        if not query or not expected:
+            raise ValueError(f"Invalid golden record at index {index}")
+
+        normalized.append({"input": query, "expected_output": expected})
+
+    return normalized[:TEST_GOLDENS] if TEST_GOLDENS is not None else normalized
 
 
 def strip_sources_footer(answer: str) -> str:
     return re.split(r"\n+Sources:\n", answer, maxsplit=1)[0].strip()
 
 
+def get_metric_names() -> list[str]:
+    names = [
+        "ContextualRecallMetric",
+        "ContextualPrecisionMetric",
+        "ContextualRelevancyMetric",
+    ]
+    if EVAL_STAGE == "both":
+        names.extend(["FaithfulnessMetric", "AnswerRelevancyMetric"])
+    return names
+
+
+@traceable(name="evaluate_golden_single_call", run_type="chain")
 def evaluate_one(index: int, golden: dict, client: genai.Client):
     query = golden["input"]
     expected_output = golden["expected_output"]
@@ -309,6 +367,7 @@ def evaluate_one(index: int, golden: dict, client: genai.Client):
 
         result = {
             "input": query,
+            "expected_output": expected_output,
             "strategy": pipeline_out["strategy"],
             "reranked_count": len(pipeline_out["reranked_documents"]),
             "compressed_count": len(compressed_context),
@@ -324,36 +383,39 @@ def evaluate_one(index: int, golden: dict, client: genai.Client):
         print(f"Golden {index + 1} failed: {error}")
         return index, {
             "input": query,
+            "expected_output": expected_output,
             "error": str(error),
             "metrics": {},
         }
 
 
-def evaluate_rag():
+@traceable(name="evaluate_rag_single_call", run_type="chain")
+def evaluate_rag() -> None:
     goldens = load_goldens()
     if not goldens:
         raise ValueError("Golden dataset is empty.")
 
-    metric_names = [
-        "ContextualRecallMetric",
-        "ContextualPrecisionMetric",
-        "ContextualRelevancyMetric",
-    ]
-    if EVAL_STAGE == "both":
-        metric_names.extend(["FaithfulnessMetric", "AnswerRelevancyMetric"])
+    metric_names = get_metric_names()
+    checkpoint = load_checkpoint()
 
     print("\n========== SINGLE-CALL GEMINI RAG EVALUATION ==========")
-    print(f"Judge: {JUDGE_MODEL} | Stage: {EVAL_STAGE} | Goldens: {len(goldens)}")
-    print(f"Total Gemini judge calls (max): {len(goldens)}")
+    print(f"Goldens file: {GOLDENS_FILE}")
+    print(f"Judge: {JUDGE_MODEL} | Stage: {EVAL_STAGE} | Threshold: {THRESHOLD}")
+    print(f"Goldens: {len(goldens)} (TEST_GOLDENS={TEST_GOLDENS})")
+    print(f"Concurrent workers: {MAX_WORKERS} | Total Gemini calls (max): {len(goldens)}")
+    print(f"Previously saved golden evaluations: {len(checkpoint['completed'])}")
 
+    start_total = time.monotonic()
     client = build_judge_client()
     results = [None] * len(goldens)
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        futures = {
-            executor.submit(evaluate_one, index, golden, client): index
-            for index, golden in enumerate(goldens)
-        }
+        futures = {}
+        for index, golden in enumerate(goldens):
+            ctx = contextvars.copy_context()
+            future = executor.submit(ctx.run, evaluate_one, index, golden, client)
+            futures[future] = index
+
         for future in as_completed(futures):
             index, result = future.result()
             results[index] = result
@@ -381,8 +443,11 @@ def evaluate_rag():
         "judge_model": JUDGE_MODEL,
         "judge_mode": "single_structured_call",
         "eval_stage": EVAL_STAGE,
+        "test_goldens": TEST_GOLDENS,
         "threshold": THRESHOLD,
+        "max_workers": MAX_WORKERS,
         "total_goldens": len(goldens),
+        "elapsed_seconds": round(time.monotonic() - start_total, 2),
         "summary": summary,
         "results": results,
     }
@@ -398,7 +463,14 @@ def evaluate_rag():
             f"passed={values['passed']}/{values['evaluated']} | failed={values['failed']}"
         )
 
-    print(f"\nReport saved: {REPORT_FILE}")
+    successful_goldens = sum(
+        1 for r in results if r and len(r.get("metrics", {})) == len(metric_names)
+    )
+    print("\n========== PROGRESS ==========")
+    print(f"Successful golden evaluations: {successful_goldens}/{len(goldens)}")
+    print(f"Total time: {output['elapsed_seconds']}s")
+    print(f"Report saved: {REPORT_FILE}")
+    print(f"Checkpoint saved: {CHECKPOINT_FILE}")
 
 
 if __name__ == "__main__":

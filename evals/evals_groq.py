@@ -6,7 +6,6 @@ import logging
 import os
 import re
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Literal
 
@@ -25,7 +24,6 @@ from ragas.metrics.collections import (
 from rag_app.core.config import (
     EMBEDDING_MODEL,
     ENV_FILE,
-    GOLDENS_DIR,
     JUDGE_MODEL,
     REPORTS_DIR,
     RETRIEVER_GOLDENS_FILE
