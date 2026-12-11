@@ -5,6 +5,8 @@ from rag_app.rag.reranker import compress_context, rerank_documents
 from rag_app.rag.retriever import retrieve_with_strategy
 from rag_app.rag.router import select_strategy
 
+from rag_app.core.config import COMPRESSION
+
 
 @traceable(name="retrieve_and_compress")
 def retrieve_and_compress(question: str) -> dict:
@@ -12,7 +14,10 @@ def retrieve_and_compress(question: str) -> dict:
     strategy = select_strategy(question)
     candidates = retrieve_with_strategy(question, strategy)
     reranked_docs = rerank_documents(question, candidates)
-    compressed_docs = compress_context(question, reranked_docs)
+    if COMPRESSION:
+        compressed_docs = compress_context(question, reranked_docs)  # keep your existing compression call
+    else:
+        compressed_docs = reranked_docs
 
     return {
         "question": question,

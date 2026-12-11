@@ -80,3 +80,4 @@ JUDGE_MODEL = "openai/gpt-oss-120b"
 RERANKER_MODEL = "BAAI/bge-reranker-base"
 CANDIDATE_K = 20
 FINAL_K = 5
+COMPRESSION: bool = False

@@ -245,14 +245,9 @@ def load_goldens() -> list[dict]:
 
         query = (
             golden.get("input")
-            or golden.get("question")
-            or golden.get("user_input")
         )
         expected = (
             golden.get("expected_output")
-            or golden.get("ground_truth")
-            or golden.get("reference")
-            or golden.get("answer")
         )
         if not query or not expected:
             raise ValueError(f"Invalid golden record at index {index}")
