@@ -7,7 +7,6 @@ from rag_app.rag.router import select_strategy
 
 from rag_app.core.config import COMPRESSION
 
-
 @traceable(name="retrieve_and_compress")
 def retrieve_and_compress(question: str) -> dict:
     """Eval point 1: runs strategy selection -> hybrid retrieval -> reranking -> compression."""
