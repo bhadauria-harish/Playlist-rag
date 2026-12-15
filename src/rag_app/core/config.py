@@ -63,7 +63,7 @@ GOLDENS_DIR = EVALS_DIR / "goldens"
 
 REPORTS_DIR = EVALS_DIR / "reports"
 
-RETRIEVER_GOLDENS_FILE = GOLDENS_DIR / "retriever_goldens_campusX.json"
+RETRIEVER_GOLDENS_FILE = GOLDENS_DIR / "golden_dataset.json"
 
 # ==========================================
 # ENVIRONMENT
@@ -77,7 +77,25 @@ ENV_FILE = PROJECT_ROOT / ".env"
 
 MODEL = "openai/gpt-oss-120b"
 JUDGE_MODEL = "openai/gpt-oss-120b"
-RERANKER_MODEL = "BAAI/bge-reranker-base"
-CANDIDATE_K = 20
-FINAL_K = 5
+RERANKER_MODEL = "ms-marco-MiniLM-L-12-v2"
+
+CANDIDATE_K: int = 20
+FINAL_K: int = 5
+MAX_TOP_K: int = 8
+RERANK_SCORE_THRESHOLD: float = 0.35
+
+MIN_OVERLAP_CHARS: int = 25
+MAX_OVERLAP_CHARS: int = 160
+
+# ==========================================
+# PIPELINE FEATURE TOGGLES (ABLATION CONTROLS)
+# ==========================================
+
+ROUTING: bool = True
+HYBRID_SEARCH: bool = True
+RERANKING: bool = True
+DEDUPLICATION: bool = True
 COMPRESSION: bool = False
+DEFAULT_STRATEGY: str = "direct"
+
+TEST_GOLDENS: int | None = None
