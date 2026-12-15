@@ -24,6 +24,7 @@ from rag_app.core.config import (
     ENV_FILE,
     REPORTS_DIR,
     RETRIEVER_GOLDENS_FILE,
+    TEST_GOLDENS
 )
 from rag_app.rag.pipeline import (
     retrieve_and_compress,
@@ -54,7 +55,6 @@ REPORT_FILE = REPORTS_DIR / "freeai_deepeval_results.json"
 CHECKPOINT_FILE = REPORTS_DIR / "freeai_deepeval_checkpoint.json"
 
 THRESHOLD = 0.7
-TEST_GOLDENS = None  # Set to None to run all goldens
 
 REQUEST_TIMEOUT = 300  # seconds per judge call
 RETRY_ATTEMPTS = 3

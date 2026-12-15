@@ -1,3 +1,4 @@
+# Before and after compression recall ablation evaluation using OpenRouter judge model
 import asyncio
 from contextlib import nullcontext
 import hashlib
@@ -32,6 +33,7 @@ from rag_app.core.config import (
     JUDGE_MODEL as GROQ_COMPRESSION_MODEL,
     REPORTS_DIR,
     RETRIEVER_GOLDENS_FILE,
+    TEST_GOLDENS
 )
 from rag_app.rag.pipeline import retrieve_and_compress
 
@@ -55,10 +57,9 @@ REPORT_FILE = REPORTS_DIR / "openrouter_recall_ablation_results.json"
 CHECKPOINT_FILE = REPORTS_DIR / "openrouter_recall_ablation_checkpoint.json"
 
 THRESHOLD = 0.7
-TEST_GOLDENS = None  # Set to None to run all goldens
 
 REQUEST_TIMEOUT = 300  # seconds per judge call
-RETRY_ATTEMPTS = 3
+RETRY_ATTEMPTS = 5
 
 
 # --------------------------------------------------

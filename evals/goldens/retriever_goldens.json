@@ -1,87 +1,92 @@
 [
-{
-"id": "Q1",
-"input": "What are the eight core capabilities of an LLM that model evaluations and standardized benchmarks typically test?",
-"expected_output": "The eight core capabilities tested in model evaluations are: 1) Knowledge and Reasoning (or Reasoning and Knowledge separately in initial overviews), 2) Coding and Software Engineering, 3) Mathematics, 4) Long Context handling, 5) Vision and Multimodality, 6) Agentic and Tool Use, 7) Safety and Alignment, and 8) Instruction Following."
-},
-{
-"id": "Q2",
-"input": "In the GPQA (Google-Proof Q&A) benchmark, what are the three dataset subsets, how many questions does each contain, and which three academic subjects do they cover?",
-"expected_output": "GPQA covers three science subjects: Physics, Chemistry, and Biology. Its three dataset subsets are Extended (546 questions), Main (443 questions after removing questions with errors), and Diamond (the 198 most difficult questions selected from the Main set)."
-},
-{
-"id": "Q3",
-"input": "When logging conversations in an online evaluation pipeline using a tool like LangSmith, what are the four required engineering properties of the logging system?",
-"expected_output": "The four engineering properties required for online evaluation logging are: 1) Non-blocking execution, ensuring logging happens asynchronously without increasing chatbot response latency; 2) Durable and queryable storage, allowing structured records to be retrieved at any time; 3) Late signal attachment, enabling delayed user signals (such as an escalation email sent the next day) to be linked back to the original conversation ID; and 4) PII (Personal Identifiable Information) handling, where sensitive data like phone numbers, card numbers, or Aadhaar numbers are masked, blurred, or deleted before storage."
-},
-{
-"id": "Q4",
-"input": "Why is testing LLM-based applications fundamentally trickier than testing traditional software?",
-"expected_output": "Testing LLM-based applications is trickier due to two major differences: First, traditional software is deterministic (the same input always produces the exact same output, like a calculator returning 4 for 2+2), whereas LLMs are probabilistic by nature and can generate different outputs for the exact same input. Second, traditional software testing focuses on binary correctness, whereas evaluating LLM applications requires multi-dimensional checks across criteria such as completeness, tonality, groundedness, safety, latency, and token cost."
-},
-{
-"id": "Q5",
-"input": "Why does an RAG application still require a workflow-level evaluation pipeline even if its individual Retriever and Generator components pass their own independent component-level evaluations?",
-"expected_output": "Even if both components pass independently, their interaction can still fail. For example, if k=5, the retriever might successfully fetch the relevant document containing the correct answer (e.g., ML course duration is 8 weeks) at the 5th rank, thereby passing its Recall@5 check. Meanwhile, the generator might diligently follow its system prompt to prioritize higher-ranked documents (D1-D4) without hallucinating outside the provided context, picking a fact from a higher-ranked document (e.g., Python course duration is 6 weeks) and outputting an incorrect final answer. Thus, a workflow-level evaluation is needed to catch failures in component interaction and document ranking priority."
-},
-{
-"id": "Q6",
-"input": "Why are offline evaluations and online evaluations considered complementary rather than replacements for one another?",
-"expected_output": "Offline and online evaluations serve two distinct purposes: offline evaluation checks whether an application is working 'correctly' before deployment using a fixed golden dataset with known reference answers, whereas online evaluation checks whether the deployed application is running 'normally' on live production traffic without an answer key. Offline evals catch regressions and gate releases, while online evals catch production-only issues like unexpected user inputs (e.g., Hinglish, adversarial prompt injections), emergent scale failures (e.g., concurrency latency spikes, subtle demographic biases), and data/concept drift as business documents change over time."
-},
-{
-"id": "Q7",
-"input": "How does Goodhart's Law explain why AI engineers cannot blindly trust LLM leaderboards like LMArena?",
-"expected_output": "Goodhart's Law states that when a measure becomes a target, it becomes less useful as a measure. When a leaderboard like LMArena becomes highly popular, model providers over-optimize their models during training or fine-tuning specifically to top that leaderboard—for example, by training models to produce longer, better-formatted, confident, or flattering responses that appeal to human voters—without actually improving the model's underlying real-world capabilities."
-},
-{
-"id": "Q8",
-"input": "How is 'vibe testing' defined in the context of LLM application development, and what is its main flaw?",
-"expected_output": "Vibe testing is defined as casually trying an LLM application with a few prompts (e.g., 5 to 10 questions) and judging whether it works by feel rather than using clear metrics. Its main flaw is that it is informal, subjective, and not repeatable across new versions of a project, making it unsuitable and dangerous for production-grade applications."
-},
-{
-"id": "Q9",
-"input": "What is the definition of the 'Recall@K' metric when evaluating a retriever component, and how is it calculated?",
-"expected_output": "Recall@K is defined as: out of all the correct relevant items/documents that exist in the vector database for a given query, how many the system successfully retrieved within its top K results. For example, if a query has 2 relevant documents in the vector store (1001 and 1003) and the retriever fetches 5 documents (k=5) that include 1001 but miss 1003, the Recall@5 for that query is 1/2, or 50%."
-},
-{
-"id": "Q10",
-"input": "What is the difference between 'benchmark contamination' and 'benchmark saturation'?",
-"expected_output": "Benchmark contamination occurs when a public benchmark's dataset (questions and answers) is scraped from the internet and accidentally or intentionally included in a new LLM's pre-training or alignment training data, causing the model to memorize answers rather than reason through them. Benchmark saturation occurs over a benchmark's lifecycle when advancing models all begin scoring near the ceiling (e.g., 90-95%) and cluster tightly together, making the benchmark no longer useful for differentiating which model is better."
-},
-{
-"id": "Q11",
-"input": "What is the complete step-by-step iterative workflow for evaluating an LLM-based application from initial design through post-deployment?",
-"expected_output": "The complete workflow consists of: 1) Define the task and target component/system; 2) Define the success criteria and metric; 3) Build a golden dataset (typically 50 to 500 rows from real or labeled data); 4) Define the evaluation method (programmatic, human, or LLM-as-a-Judge); 5) Run the model/system on the dataset to generate outputs; 6) Evaluate the results to calculate the score; 7) Analyze the results to diagnose failure causes; 8) Improve the system (e.g., tweak prompts or swap models) and re-run the evaluation in a repeatable loop until satisfied; 9) Deploy the system to production; and 10) Monitor live traffic, capture production failures, add those failed instances back into the offline golden dataset, and re-trigger the evaluation loop."
-},
-{
-"id": "Q12",
-"input": "What is the five-step process an AI engineer should follow to use LLM leaderboards and custom evaluations to select the right model for an application?",
-"expected_output": "The five-step process is: 1) Clarify application requirements upfront (task type, latency limits, cost ceiling, context window needs, and deployment/on-premise constraints); 2) Navigate to the relevant leaderboard for the specific domain (e.g., MTEB for RAG embeddings, Artificial Analysis for cost/speed, LMArena for chat); 3) Read the leaderboard critically by checking scoring methodology, evaluation dates, confidence intervals, reasoning budgets, and capability weightings; 4) Use the leaderboard as a filtering tool to shortlist the top 3 to 5 candidate models; and 5) Run custom model evaluations on those shortlisted candidates using your own task-specific golden dataset to make the final selection."
-},
-{
-"id": "Q13",
-"input": "What is the difference between Reference-Based Evaluation and Reference-Free Evaluation, and which of the three evaluation method case studies (Retriever Recall@K, CampusX Chatbot Helpfulness, UPSC Mains Grader) belong to each?",
-"expected_output": "Reference-based evaluation requires a predefined ground-truth answer or reference key written in advance in the golden dataset against which the system's output is compared. Both the programmatic Retriever evaluation (where relevant document IDs like 1001 and 1003 are known in advance) and the LLM-as-a-Judge UPSC Mains evaluation (where human expert marks for each answer are recorded in advance to compute Mean Absolute Error) are reference-based. Reference-free evaluation has no predefined correct answer per item and instead judges output quality directly against a general rubric or scale standard; the human evaluation of CampusX Chatbot Helpfulness (where graders score answers from 1 to 5 using a rubric on a dataset containing only questions) and online hallucination evaluators are reference-free."
-},
-{
-"id": "Q14",
-"input": "In an online evaluation pipeline, how does the processing workflow for 'captured signals' differ from that of 'computed signals'?",
-"expected_output": "Captured signals are metrics already present without extra calculation—such as user thumbs-up/thumbs-down feedback, response latency, token count, and API cost—which follow a direct three-step flow: Logging -> Dashboarding (aggregating over time windows like 1 hour or 24 hours) -> Alerting when a threshold is crossed. Computed signals—such as faithfulness, hallucination rate, answer relevance, toxicity, and bias—require an online reference-free evaluator (typically LLM-as-a-Judge). Because running an LLM judge on 100% of live traffic is too expensive, computed signals follow a five-step flow: Logging -> Stratified Sampling (prioritizing high-risk chats like thumbs-down, escalations, or refund queries) -> Online Evaluator execution -> Dashboarding -> Alerting."
-},
-{
-"id": "Q15",
-"input": "In the Zomato email routing application, how is the evaluation approach used during the application improvement loop different from the custom model evaluation used to choose between Model A and Model B?",
-"expected_output": "In the application evaluation workflow (Video 3), the target is the entire email classification system: engineers create a golden dataset of 50-500 labeled emails (billing, technical, general), programmatically measure classification accuracy with Python, and iteratively improve the system (tweaking the system prompt or swapping models) until accuracy increases from 80% to 95%, then monitor production misroutes to enrich the golden dataset. In the custom model evaluation (Video 7), the goal is specifically model selection between two candidate LLMs: Model A (a large leaderboard-topping model costing $15/1M tokens) and Model B (a smaller mid-table model costing $0.50/1M tokens). By running both models on Zomato's custom dataset of 200-500 labeled emails and comparing task-specific metrics—classification accuracy (94% vs 91%), urgency accuracy (88% vs 87%), cost per 1,000 emails ($6 vs <$0.21), and latency (4.1s vs 0.9s)—engineers prove that Model B is the better choice despite losing to Model A on public benchmarks."
-},
-{
-"id": "Q16",
-"input": "Trace how the limitations of MMLU led to the creation of MMLU-Redux, MMLU-Pro, GPQA, and Humanity's Last Exam (HLE), including how their question formats, subject coverage, and evaluation metrics evolved.",
-"expected_output": "MMLU (2020) tested breadth of knowledge using 14,000 four-option MCQs across 57 subjects scored by accuracy, but it saturated around 86-92% due to public data contamination, prompt sensitivity, and label errors. In 2024, the MMLU-Redux paper audited MMLU and revealed that 6-8% (around 6.5%) of its questions had broken or incorrect labels, explaining why no model could reach 100%. To fix MMLU, MMLU-Pro (2024) reduced coverage to 12,000 questions across 14 disciplines, increased MCQ options from 4 to 10 to prevent easy elimination, and replaced trivial recall items with reasoning-heavy questions. Simultaneously, GPQA (2023) shifted from breadth to depth, using 443 main (198 Diamond) PhD-level four-option MCQs across just 3 subjects (Physics, Chemistry, Biology) validated by domain experts to be 'Google-proof'. When both MMLU-Pro and GPQA neared saturation, Humanity's Last Exam (HLE, 2025) combined MMLU's breadth with GPQA's depth, assembling 2,500 expert-written questions across 100+ subjects, shifting the format to 80% short-answer generation and 20% MCQ (with 10% multimodal image questions), holding back a private test set against contamination, and measuring both accuracy and calibration error (root mean square between model confidence and correctness)."
-},
-{
-"id": "Q17",
-"input": "I am building the ESPNcricinfo 'Ask Cricinfo' Text-to-SQL feature on a strict monthly budget of 3 lakh INR. Based on the lecture's token estimates and traffic assumptions, why did our cost calculation rule out using the frontier model priced at $10 per million input tokens and $50 per million output tokens?",
-"expected_output": "In the lecture's calculation, each Text-to-SQL request sends roughly 400 input tokens (system prompt, SQLite schema for the 'matches' and 'deliveries' tables, and user question) and receives 100 output tokens (the generated SQL query). At $10 per million input tokens and $50 per million output tokens, a single query costs (400 * $10 / 1,000,000) + (100 * $50 / 1,000,000) = $0.004 + $0.005 = $0.009 (which the instructor miscalculated on the board as $9/1000 and multiplied by 50,000 queries/day to get $450/day, or $13,500/month). Converting $13,500/month at 95 INR per USD resulted in 12.82 lakh INR per month—more than 4 times the 3 lakh INR monthly budget ceiling—forcing the team to reject that model and look for a model around 1/4th the price, such as Claude 3.5 Sonnet."
-}
+  {
+    "id": "g001",
+    "input": "What is online eval and how is it different from offline eval?",
+    "expected_output": "Online eval is evaluating your system on live production traffic after deployment, as real users interact with it. Its biggest characteristic is that it works without an answer key or golden dataset\u2014you have to estimate on the go what the right answer could be. It runs continuously after deployment on whatever questions real users ask, which you cannot anticipate in advance. The key distinction is that offline eval checks whether your application is working correctly, whereas online eval tells you whether your application is running normally in production. The two are not rivals or replacements\u2014they are complementary and are meant to be used together.",
+    "source": "Session 4"
+  },
+  {
+    "id": "g002",
+    "input": "faithfulness vs groundedness kya hota hai?",
+    "expected_output": "Faithfulness, which is sometimes also called groundedness, means that the answer was generated on the basis of the given context\u2014the relevant retrieved documents\u2014and that no extra facts were invented beyond what the context contained. For example, if someone asks the duration of the machine learning course and the retrieved document says 3 weeks, the answer should state that the duration is 3 weeks and nothing more. It should not add unrelated extra information, like saying it's a great course or pitching the Python course. The answer must stay grounded in the context.",
+    "source": "Session 3"
+  },
+  {
+    "id": "g003",
+    "input": "how do i know if my eval is reference based or reference free?",
+    "expected_output": "The simplest way to tell is to ask one question: is the correct answer given in your golden dataset or not? If a correct answer is defined in advance for each test case, and you grade by comparing the output against that reference, then it is reference-based evaluation. If there is no correct answer in the data\u2014for example, you only have a list of questions and you rely on human judgment and a rubric to score the output\u2014then it is reference-free evaluation. So reference-based means the answer is known beforehand; reference-free means it isn't and you judge without a predefined answer.",
+    "source": "Session 3"
+  },
+  {
+    "id": "g004",
+    "input": "why can't we test llm apps the same way we test normal software?",
+    "expected_output": "Testing an LLM application is not as straightforward as testing normal software. Traditional software testing checks whether deterministic logic gives the expected output\u2014the same input always produces the same fixed output. LLM application testing is different because the behaviour is probabilistic rather than deterministic, so instead of checking for one fixed correct output, you have to check whether the output meets a definition of 'good'. That is why LLM evaluation needs a different, more involved approach than traditional software testing.",
+    "source": "Session 1"
+  },
+  {
+    "id": "g005",
+    "input": "why can't we just compare the generated sql input with the correct one character by character?",
+    "expected_output": "Comparing the generated SQL input with the correct input character by character is not a good strategy, because a single result can be produced by multiple different queries. The input your data analyst wrote and the input the LLM generated to solve the same problem may be different textually, yet both are correct. So instead of matching the input strings, you run both queries on the database, get a result set\u2014a table\u2014from each, and compare the two tables. If both tables are the same, the generated input is considered correct.",
+    "source": "Session 8"
+  },
+  {
+    "id": "g006",
+    "input": "if a model tops all the benchmarks, why wouldn't i just pick it for my project?",
+    "expected_output": "The model that tops the benchmarks isn't always the best choice for your specific task. In the Zomato email-routing example, model A was a big top-of-the-leaderboard model that beat the smaller, cheaper model B on every benchmark, so the obvious choice seemed to be model A. But when you build your own golden dataset for your actual task and run both models on it, the accuracy difference turns out to be small, while the smaller model is much cheaper and faster. So for that specific task the smaller, cheaper model is the better value, even though it is weaker overall. If you had relied only on benchmarks you would have chosen the bigger model\u2014it is the custom eval on your own data that reveals the cheaper model is better for your work.",
+    "source": "Session 5"
+  },
+  {
+    "id": "g007",
+    "input": "what are the different ways an eval can actually be run?",
+    "expected_output": "An evaluation pipeline can be executed in one of three ways, and the distinction is simply about who is carrying out the eval. The first is programmatic, also called deterministic\u2014a program or code executes the evaluation. The second is human\u2014a human carries out the eval. The third is model-graded, also called LLM-graded\u2014an LLM executes the evaluation. Any eval pipeline you build will be run by one of these three: a program, a human, or an LLM, and there's nothing beyond these three. For example, in the Zomato email-classification system, the accuracy was calculated through Python code, so that was a programmatic eval.",
+    "source": "Session 3"
+  },
+  {
+    "id": "g008",
+    "input": "can i just pick the top model from a leaderboard for my app?",
+    "expected_output": "No\u2014you generally don't select a single model directly from a leaderboard. Leaderboards are best used as a filtering tool: when you don't have the resources to run evals on hundreds of models yourself, you go to the relevant leaderboard (say the maths leaderboard if your app is in the maths domain), pick your top candidates, and shortlist from the hundred down to about five. Then you run your own evals on those shortlisted candidates and select the best one for your application from there. So a leaderboard filters 100 models down to a handful of candidates; your own evaluation on your own task picks the final model.",
+    "source": "Session 7"
+  },
+  {
+    "id": "g009",
+    "input": "where can a rag chatbot go wrong?",
+    "expected_output": "A RAG chatbot has two main failure points, corresponding to its two components: the retriever and the generator. The first failure is when the retriever fetches the wrong documents\u2014if it brings back wrong documents, the generator will produce wrong answers based on that wrong context. The second failure is when the retriever works properly but the generator ignores the retrieved context, hallucinates, and gives a wrong answer anyway. Both components need to work properly for the overall application to work.",
+    "source": "Session 3"
+  },
+  {
+    "id": "g010",
+    "input": "what exactly does recall at k tell me about my retriever?",
+    "expected_output": "Recall@k tells you, out of all the correct relevant documents that exist for a input, how many the retriever actually retrieved in its top-k results. For example, if there are two correct documents for a question and the retriever fetches only one of them, the recall is 1 out of 2, or 50%. Recall is always between 0 and 100%, and ideally should be 100%. To get the overall recall@k on your dataset, you compute recall per question and then average across all questions. This tells you how successful your retriever is at fetching the relevant documents.",
+    "source": "Session 3"
+  },
+  {
+    "id": "g011",
+    "input": "What is the RAG triad?",
+    "expected_output": "The RAG triad is a set of three metrics used to evaluate a RAG pipeline, based on the three things present after a input runs: the question, the retrieved context, and the generated answer. Context relevance checks whether the retrieved context is relevant to the question, faithfulness checks whether the answer is grounded in the retrieved context, and answer relevance checks whether the answer actually addresses the question.",
+    "source": "Session 9"
+  },
+  {
+    "id": "g012",
+    "input": "What is regression testing in LLM evaluation?",
+    "expected_output": "Regression testing is the act of running your full eval suite on a new version of the application to check whether it is objectively better or worse than the previous version. You run the suite, get a report of every metric, and compare it against a baseline to decide whether the new version should be deployed.",
+    "source": "Session 9"
+  },
+  {
+    "id": "g013",
+    "input": "Why does this course use DeepEval instead of RAGAS?",
+    "expected_output": "The course uses DeepEval for two reasons: RAGAS was already covered in the advanced RAG course, and DeepEval has a broader scope that supports agents, multi-turn chatbots, and non-LLM applications. DeepEval is also built on top of pytest, the standard Python testing library, which makes it familiar to anyone who has done software testing.",
+    "source": "Session 9"
+  },
+  {
+    "id": "g014",
+    "input": "What is an eval suite?",
+    "expected_output": "An eval suite is the combined set of all the evaluation tests written across the component, pipeline, and application levels. Instead of running a single test, you run the whole suite together to check the application from every angle before deciding whether to deploy.",
+    "source": "Session 9"
+  },
+  {
+    "id": "g015",
+    "input": "Which metrics are used to evaluate the retriever?",
+    "expected_output": "The retriever is evaluated using recall and precision. Recall measures how many of the relevant documents the retriever managed to fetch, and precision measures how many of the fetched documents were actually relevant.",
+    "source": "Session 9"
+  }
 ]
