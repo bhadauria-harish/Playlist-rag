@@ -1,0 +1,205 @@
+{
+    "eval_judge_model": "openai/gpt-4o-mini",
+    "pipeline_config": {
+        "compression_enabled": false,
+        "groq_model": "openai/gpt-oss-120b",
+        "final_k": 5,
+        "max_top_k": 8,
+        "rerank_score_threshold": 0.35
+    },
+    "langsmith_thread_id": "openrouter-recall-92034d6b",
+    "threshold": 0.7,
+    "total_goldens": 15,
+    "elapsed_seconds": 200.0,
+    "summary": {
+        "ContextualRecall": {
+            "mean_score": 0.9216,
+            "passed": 13,
+            "evaluated": 15,
+            "failed": 0
+        },
+        "avg_selected_chunks": 7.13
+    },
+    "results": [
+        {
+            "id": "g001",
+            "input": "What is online eval and how is it different from offline eval?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because every sentence in the expected output is directly supported by the relevant nodes in the retrieval context, demonstrating a perfect alignment between the two."
+                }
+            }
+        },
+        {
+            "id": "g002",
+            "input": "faithfulness vs groundedness kya hota hai?",
+            "selected_chunks": 5,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because all sentences in the expected output are directly supported by the 1st node in the retrieval context, clearly defining and illustrating the concept of faithfulness without introducing any unrelated information."
+                }
+            }
+        },
+        {
+            "id": "g003",
+            "input": "how do i know if my eval is reference based or reference free?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because all sentences in the expected output are directly supported by the information provided in the nodes of the retrieval context, particularly the clear definitions of reference-based and reference-free evaluations."
+                }
+            }
+        },
+        {
+            "id": "g004",
+            "input": "why can't we test llm apps the same way we test normal software?",
+            "selected_chunks": 5,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 0.8,
+                    "passed": true,
+                    "reason": "The score is 0.80 because while the first node provides relevant insights about the challenges of evaluating LLM applications and deterministic logic, the lack of direct support for the last sentence indicates some gaps in the retrieval context."
+                }
+            }
+        },
+        {
+            "id": "g005",
+            "input": "why can't we just compare the generated sql input with the correct one character by character?",
+            "selected_chunks": 5,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 0.6667,
+                    "passed": false,
+                    "reason": "The score is 0.67 because while several sentences in the expected output align well with node(s) in retrieval context, such as the comparison of tables and the importance of query order, there are also elements like character-by-character comparison and latency that are not addressed in the context."
+                }
+            }
+        },
+        {
+            "id": "g006",
+            "input": "if a model tops all the benchmarks, why wouldn't i just pick it for my project?",
+            "selected_chunks": 7,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 0.8571,
+                    "passed": true,
+                    "reason": "The score is 0.86 because while the retrieval context provides strong support for the importance of model evaluation and the comparison between models A and B, there is a lack of specific mention regarding application-specific leaderboards, which slightly detracts from the overall alignment with the expected output."
+                }
+            }
+        },
+        {
+            "id": "g007",
+            "input": "what are the different ways an eval can actually be run?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 0.8333,
+                    "passed": true,
+                    "reason": "The score is 0.83 because the expected output is well-supported by the node(s) in retrieval context, particularly with clear references to the three methods of executing an evaluation pipeline, while there is a minor lack of context for the specific example provided."
+                }
+            }
+        },
+        {
+            "id": "g008",
+            "input": "can i just pick the top model from a leaderboard for my app?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 0.6667,
+                    "passed": false,
+                    "reason": "The score is 0.67 because while the expected output effectively discusses the use of leaderboards as filtering tools and aligns with several points in the retrieval context (such as filtering models and evaluating shortlisted candidates), it also includes statements that are not explicitly supported by the retrieval context, such as the assertion about not selecting a single model directly from a leaderboard."
+                }
+            }
+        },
+        {
+            "id": "g009",
+            "input": "where can a rag chatbot go wrong?",
+            "selected_chunks": 5,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because all sentences in the expected output are well-supported by the relevant nodes in retrieval context, clearly linking the roles of the retriever and generator to their failure points."
+                }
+            }
+        },
+        {
+            "id": "g010",
+            "input": "what exactly does recall at k tell me about my retriever?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because every sentence in the expected output is directly supported by the nodes in retrieval context, demonstrating a perfect alignment and comprehensive coverage of the topic."
+                }
+            }
+        },
+        {
+            "id": "g011",
+            "input": "What is the RAG triad?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because every sentence in the expected output is directly supported by the relevant nodes in the retrieval context, demonstrating a perfect alignment between the question, context, and answer."
+                }
+            }
+        },
+        {
+            "id": "g012",
+            "input": "What is regression testing in LLM evaluation?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because the expected output perfectly aligns with the definitions provided in the nodes in retrieval context, specifically matching the description of regression testing in sentence 1 with the first node and the second node's definition."
+                }
+            }
+        },
+        {
+            "id": "g013",
+            "input": "Why does this course use DeepEval instead of RAGAS?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because every sentence in the expected output is directly supported by the first node in the retrieval context, clearly linking the reasons for selecting DeepEval."
+                }
+            }
+        },
+        {
+            "id": "g014",
+            "input": "What is an eval suite?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because the expected output is fully aligned with the information provided in node 1 of the retrieval context, clearly explaining the concept of an eval suite and its purpose."
+                }
+            }
+        },
+        {
+            "id": "g015",
+            "input": "Which metrics are used to evaluate the retriever?",
+            "selected_chunks": 8,
+            "metrics": {
+                "ContextualRecall": {
+                    "score": 1.0,
+                    "passed": true,
+                    "reason": "The score is 1.00 because all sentences in the expected output are directly supported by the relevant nodes in the retrieval context, clearly linking the concepts of recall and precision to the evaluation metrics discussed."
+                }
+            }
+        }
+    ]
+}
