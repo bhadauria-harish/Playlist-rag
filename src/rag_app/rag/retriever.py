@@ -1,7 +1,7 @@
 from langchain_core.documents import Document
 from langsmith import traceable
 
-from rag_app.core.config import CANDIDATE_K
+import rag_app.core.config as cfg
 from rag_app.rag.router import (
     generate_fusion_queries,
     generate_hypothetical_document,
@@ -45,7 +45,8 @@ def reciprocal_rank_fusion(
     return [documents_by_key[key] for key in ranked_keys]
 
 
-def bm25_search(query: str, k: int = CANDIDATE_K) -> list[Document]:
+def bm25_search(query: str, k: int | None = None) -> list[Document]:
+    limit = int(k if k is not None else cfg.CANDIDATE_K)
     if bm25_index is None or not bm25_docs:
         return []
 
@@ -55,15 +56,18 @@ def bm25_search(query: str, k: int = CANDIDATE_K) -> list[Document]:
 
     scores = bm25_index.get_scores(tokens)
     ranked_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
-    return [bm25_docs[i] for i in ranked_indices[:k] if scores[i] > 0]
+    return [bm25_docs[i] for i in ranked_indices[:limit] if scores[i] > 0]
 
 
 @traceable(name="retrieve_candidates")
 def retrieve_candidates(query: str) -> list[Document]:
-    """Hybrid search combining ChromaDB vector search and BM25 keyword search via RRF."""
-    vector_docs = vectorstore.similarity_search(query, k=CANDIDATE_K)
-    keyword_docs = bm25_search(query, k=CANDIDATE_K)
-    return reciprocal_rank_fusion([vector_docs, keyword_docs])[:CANDIDATE_K]
+    """Fetch CANDIDATE_K (20) when reranking is enabled, or FINAL_K (5) for direct single-stage retrieval."""
+    k = int(cfg.CANDIDATE_K if cfg.RERANKING else cfg.FINAL_K)
+    vector_docs = vectorstore.similarity_search(query, k=k)
+    if not cfg.HYBRID_SEARCH:
+        return vector_docs
+    keyword_docs = bm25_search(query, k=k)
+    return reciprocal_rank_fusion([vector_docs, keyword_docs])[:k]
 
 
 @traceable(name="retrieve_with_strategy")

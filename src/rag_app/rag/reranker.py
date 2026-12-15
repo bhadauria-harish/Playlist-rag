@@ -6,7 +6,15 @@ from langchain_core.documents import Document
 from langchain_groq import ChatGroq
 from langsmith import traceable
 
-from rag_app.core.config import ENV_FILE, FINAL_K, MODEL, RERANK_CACHE_DIR
+from rag_app.core.config import (
+    ENV_FILE,
+    FINAL_K,
+    MAX_TOP_K,
+    MODEL,
+    RERANK_CACHE_DIR,
+    RERANK_SCORE_THRESHOLD,
+    RERANKER_MODEL,
+)
 from rag_app.rag.prompts import compression_prompt
 from rag_app.schemas.rag import CompressedContext
 
@@ -14,7 +22,7 @@ load_dotenv(ENV_FILE, override=True)
 llm = ChatGroq(model=MODEL, temperature=0)
 
 RERANK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-ranker = Ranker(model_name="ms-marco-MiniLM-L-12-v2", cache_dir=str(RERANK_CACHE_DIR))
+ranker = Ranker(model_name=RERANKER_MODEL, cache_dir=str(RERANK_CACHE_DIR))
 
 compression_chain = compression_prompt | llm.with_structured_output(CompressedContext)
 
@@ -25,21 +33,57 @@ def rerank_documents(question: str, documents: list[Document]) -> list[Document]
         return []
 
     passages = [
-        {"id": idx, "text": doc.page_content}
+        {"id": idx, "text": doc.page_content, "meta": dict(doc.metadata or {})}
         for idx, doc in enumerate(documents)
     ]
-    results = ranker.rerank(RerankRequest(query=question, passages=passages))
+    rerank_request = RerankRequest(query=question, passages=passages)
+    results = ranker.rerank(rerank_request)
 
-    ranked_docs = []
-    for item in results[:FINAL_K]:
-        orig = documents[item["id"]]
-        ranked_docs.append(
+    scored_docs: list[Document] = []
+    for item in results:
+        meta = dict(item.get("meta") or {})
+        meta["relevance_score"] = round(float(item["score"]), 4)
+        scored_docs.append(
             Document(
-                page_content=orig.page_content,
-                metadata={**orig.metadata, "rerank_score": float(item["score"])},
+                page_content=item["text"],
+                metadata=meta,
             )
         )
-    return ranked_docs
+
+    return select_flexible_top_k(scored_docs)
+
+
+def select_flexible_top_k(
+    scored_docs: list[Document],
+    base_k: int = FINAL_K,
+    max_k: int = MAX_TOP_K,
+    score_threshold: float = RERANK_SCORE_THRESHOLD,
+) -> list[Document]:
+    """
+    Select top-k reranked documents dynamically:
+    - If more than `base_k` chunks meet `score_threshold`, keep all of them up to `max_k`.
+    - Otherwise, fall back to the top `base_k` chunks.
+    """
+    if not scored_docs:
+        return []
+
+    if max_k < base_k:
+        raise ValueError(f"MAX_TOP_K ({max_k}) cannot be smaller than FINAL_K ({base_k}).")
+
+    ordered_docs = sorted(
+        scored_docs,
+        key=lambda doc: float((doc.metadata or {}).get("relevance_score", 0.0)),
+        reverse=True,
+    )
+
+    high_score_count = sum(
+        1
+        for doc in ordered_docs
+        if float((doc.metadata or {}).get("relevance_score", 0.0)) >= score_threshold
+    )
+
+    selected_count = min(max(high_score_count, base_k), max_k)
+    return ordered_docs[:selected_count]
 
 
 @traceable(name="compress_context")

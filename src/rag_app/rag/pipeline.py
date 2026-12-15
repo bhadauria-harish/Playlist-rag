@@ -1,41 +1,125 @@
+from contextlib import nullcontext
+import time
+
 from langsmith import traceable
 
+try:
+    from langchain_core.callbacks import get_usage_metadata_callback
+except ImportError:
+    def get_usage_metadata_callback():
+        return nullcontext()
+
+import rag_app.core.config as cfg
+from rag_app.rag.deduplicator import remove_chunk_overlaps
 from rag_app.rag.generator import extract_sources, generate_answer
 from rag_app.rag.reranker import compress_context, rerank_documents
 from rag_app.rag.retriever import retrieve_with_strategy
 from rag_app.rag.router import select_strategy
 
-from rag_app.core.config import COMPRESSION
+
+def _get_active_toggles() -> dict[str, bool]:
+    return {
+        "ROUTING": bool(cfg.ROUTING),
+        "HYBRID_SEARCH": bool(cfg.HYBRID_SEARCH),
+        "RERANKING": bool(cfg.RERANKING),
+        "DEDUPLICATION": bool(cfg.DEDUPLICATION),
+        "COMPRESSION": bool(cfg.COMPRESSION),
+    }
+
 
 @traceable(name="retrieve_and_compress")
-def retrieve_and_compress(question: str) -> dict:
-    """Eval point 1: runs strategy selection -> hybrid retrieval -> reranking -> compression."""
-    strategy = select_strategy(question)
+def retrieve_and_compress(
+    question: str,
+    forced_strategy: str | None = None,
+) -> dict:
+    """Eval point 1: runs strategy selection -> retrieval -> reranking -> deduplication -> compression."""
+    toggles = _get_active_toggles()
+    timings_ms: dict[str, float] = {}
+    t_start = time.perf_counter()
+
+    # 1. Routing
+    t0 = time.perf_counter()
+    if forced_strategy is not None:
+        strategy = forced_strategy
+    elif toggles["ROUTING"]:
+        strategy = select_strategy(question)
+    else:
+        strategy = cfg.DEFAULT_STRATEGY
+    timings_ms["routing"] = round((time.perf_counter() - t0) * 1000, 2)
+
+    # 2. Candidate Retrieval
+    t0 = time.perf_counter()
     candidates = retrieve_with_strategy(question, strategy)
-    reranked_docs = rerank_documents(question, candidates)
-    if COMPRESSION:
-        compressed_docs = compress_context(question, reranked_docs)  # keep your existing compression call
+    timings_ms["retrieval"] = round((time.perf_counter() - t0) * 1000, 2)
+
+    # 3. Reranking
+    t0 = time.perf_counter()
+    if toggles["RERANKING"]:
+        reranked_docs = rerank_documents(question, candidates)
+    else:
+        reranked_docs = candidates[: cfg.FINAL_K]
+    timings_ms["rerank"] = round((time.perf_counter() - t0) * 1000, 2)
+
+    # 4. Overlap Deduplication & Optional Compression
+    t0 = time.perf_counter()
+    if toggles["DEDUPLICATION"]:
+        reranked_docs = remove_chunk_overlaps(reranked_docs)
+
+    if toggles["COMPRESSION"]:
+        compressed_docs = compress_context(question, reranked_docs)
     else:
         compressed_docs = reranked_docs
+    timings_ms["post_process"] = round((time.perf_counter() - t0) * 1000, 2)
+    timings_ms["retrieval_total"] = round((time.perf_counter() - t_start) * 1000, 2)
 
     return {
         "question": question,
         "strategy": strategy,
+        "active_toggles": toggles,
         "retrieved_documents": candidates,
         "reranked_documents": reranked_docs,
         "compressed_documents": compressed_docs,
         "sources": extract_sources(compressed_docs),
+        "timings_ms": timings_ms,
     }
 
 
 @traceable(name="rag_pipeline")
-def run_rag(question: str) -> dict:
-    """End-to-end pipeline returning both compressed context and final answer with source metadata."""
-    retrieval_result = retrieve_and_compress(question)
-    compressed_docs = retrieval_result["compressed_documents"]
-    answer = generate_answer(question, compressed_docs)
+def run_rag(
+    question: str,
+    forced_strategy: str | None = None,
+) -> dict:
+    """End-to-end pipeline returning retrieved context, final answer, source metadata, timings, and token usage."""
+    t_total = time.perf_counter()
+
+    with get_usage_metadata_callback() as usage_cb:
+        retrieval_result = retrieve_and_compress(
+            question,
+            forced_strategy=forced_strategy,
+        )
+        compressed_docs = retrieval_result["compressed_documents"]
+
+        t0 = time.perf_counter()
+        answer = generate_answer(question, compressed_docs)
+        gen_ms = round((time.perf_counter() - t0) * 1000, 2)
+
+    timings_ms = {
+        **retrieval_result["timings_ms"],
+        "generation": gen_ms,
+        "total": round((time.perf_counter() - t_total) * 1000, 2),
+    }
+
+    usage_meta = getattr(usage_cb, "usage_metadata", None) or {}
+    input_tokens = sum(m.get("input_tokens", 0) for m in usage_meta.values())
+    output_tokens = sum(m.get("output_tokens", 0) for m in usage_meta.values())
 
     return {
         **retrieval_result,
         "answer": answer,
+        "timings_ms": timings_ms,
+        "token_usage": {
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "total_tokens": input_tokens + output_tokens,
+        },
     }

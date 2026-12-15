@@ -50,14 +50,12 @@ def format_sources(documents: list[Document], answer: str) -> str:
 
     sources = extract_sources(documents)
     matched = [s for s in sources if str(s["video_number"]) in cited]
-    final_sources = matched or sources
-
-    if not final_sources:
+    if not matched:
         return ""
 
     lines = [
         f"[{s['video_number']}] {s['video_title']}"
-        for s in final_sources
+        for s in matched
     ]
     return "\n".join(lines)
 
