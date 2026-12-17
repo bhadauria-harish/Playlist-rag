@@ -47,7 +47,7 @@ LOGS_DIR = ARTIFACTS_DIR / "logs"
 
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 
-CHUNK_SIZE = 500
+CHUNK_SIZE = 750
 
 CHUNK_OVERLAP = 100
 
@@ -76,13 +76,15 @@ ENV_FILE = PROJECT_ROOT / ".env"
 # ==========================================
 
 MODEL = "openai/gpt-oss-120b"
+ROUTER_MODEL = "openai/gpt-oss-20b"
 JUDGE_MODEL = "openai/gpt-oss-120b"
 RERANKER_MODEL = "ms-marco-MiniLM-L-12-v2"
 
 CANDIDATE_K: int = 20
 FINAL_K: int = 5
-MAX_TOP_K: int = 8
-RERANK_SCORE_THRESHOLD: float = 0.35
+MAX_TOP_K: int = 6
+RERANK_SCORE_THRESHOLD: float = 0.65
+MIN_RELEVANCE_SCORE: float = 0.20
 
 MIN_OVERLAP_CHARS: int = 25
 MAX_OVERLAP_CHARS: int = 160

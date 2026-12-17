@@ -1,3 +1,5 @@
+"""Retrieve candidate documents using vector, keyword, and routed searches."""
+
 from langchain_core.documents import Document
 from langsmith import traceable
 
@@ -12,6 +14,7 @@ from rag_app.rag.store import bm25_docs, bm25_index, tokenize, vectorstore
 
 
 def document_key(doc: Document) -> str:
+    """Return a stable identity for a document when source metadata is available."""
     metadata = doc.metadata
     source = metadata.get("source_file", "")
     chunk = metadata.get("chunk_index", "")
@@ -21,7 +24,8 @@ def document_key(doc: Document) -> str:
 
 
 def unique_documents(document_lists: list[list[Document]]) -> list[Document]:
-    unique = {}
+    """Return the first document for each document key, preserving input order."""
+    unique: dict[str, Document] = {}
     for documents in document_lists:
         for doc in documents:
             unique.setdefault(document_key(doc), doc)
@@ -32,6 +36,7 @@ def reciprocal_rank_fusion(
     document_lists: list[list[Document]],
     rrf_k: int = 60,
 ) -> list[Document]:
+    """Fuse ranked document lists using reciprocal-rank scores."""
     fused_scores: dict[str, float] = {}
     documents_by_key: dict[str, Document] = {}
 
@@ -41,11 +46,16 @@ def reciprocal_rank_fusion(
             fused_scores[key] = fused_scores.get(key, 0.0) + 1.0 / (rank + rrf_k)
             documents_by_key[key] = doc
 
-    ranked_keys = sorted(fused_scores, key=fused_scores.get, reverse=True)
+    ranked_keys = sorted(
+        fused_scores,
+        key=lambda key: fused_scores[key],
+        reverse=True,
+    )
     return [documents_by_key[key] for key in ranked_keys]
 
 
 def bm25_search(query: str, k: int | None = None) -> list[Document]:
+    """Return the highest-scoring BM25 documents for a query."""
     limit = int(k if k is not None else cfg.CANDIDATE_K)
     if bm25_index is None or not bm25_docs:
         return []
@@ -61,7 +71,7 @@ def bm25_search(query: str, k: int | None = None) -> list[Document]:
 
 @traceable(name="retrieve_candidates")
 def retrieve_candidates(query: str) -> list[Document]:
-    """Fetch CANDIDATE_K (20) when reranking is enabled, or FINAL_K (5) for direct single-stage retrieval."""
+    """Retrieve candidates, optionally fusing vector and keyword results."""
     k = int(cfg.CANDIDATE_K if cfg.RERANKING else cfg.FINAL_K)
     vector_docs = vectorstore.similarity_search(query, k=k)
     if not cfg.HYBRID_SEARCH:
@@ -72,6 +82,7 @@ def retrieve_candidates(query: str) -> list[Document]:
 
 @traceable(name="retrieve_with_strategy")
 def retrieve_with_strategy(question: str, strategy: str) -> list[Document]:
+    """Run the selected retrieval strategy and return its ranked documents."""
     if strategy == "direct":
         return retrieve_candidates(question)
 
@@ -80,10 +91,12 @@ def retrieve_with_strategy(question: str, strategy: str) -> list[Document]:
 
     if strategy == "step_back":
         broader_query = generate_step_back_query(question)
-        return unique_documents([
-            retrieve_candidates(question),
-            retrieve_candidates(broader_query),
-        ])
+        return unique_documents(
+            [
+                retrieve_candidates(question),
+                retrieve_candidates(broader_query),
+            ]
+        )
 
     if strategy == "decomposition":
         subquestions = generate_subquestions(question)

@@ -1,5 +1,7 @@
-from difflib import SequenceMatcher
+"""Remove duplicate content and boundary overlaps from retrieved chunks."""
+
 import re
+from difflib import SequenceMatcher
 
 from langchain_core.documents import Document
 from langsmith import traceable
@@ -8,10 +10,12 @@ from rag_app.core.config import MAX_OVERLAP_CHARS, MIN_OVERLAP_CHARS
 
 
 def _normalize_ws(text: str) -> str:
+    """Collapse whitespace and trim the input text."""
     return re.sub(r"\s+", " ", text).strip()
 
 
 def _source_key(doc: Document) -> str:
+    """Return the metadata value used to limit overlap checks to one source."""
     meta = doc.metadata or {}
     return str(
         meta.get("video_id")
@@ -27,7 +31,7 @@ def _find_suffix_prefix_overlap(
     min_overlap: int = MIN_OVERLAP_CHARS,
     max_overlap: int = MAX_OVERLAP_CHARS,
 ) -> int:
-    """Return length of the longest exact suffix of `left` matching a prefix of `right`."""
+    """Return the longest exact suffix of ``left`` matching a prefix of ``right``."""
     limit = min(len(left), len(right), max_overlap)
     for size in range(limit, min_overlap - 1, -1):
         if left[-size:] == right[:size]:
@@ -78,12 +82,10 @@ def remove_chunk_overlaps(
 
             ex_text = existing.page_content
 
-            # Step 1: Containment check
             if _is_contained(text, ex_text):
                 text = ""
                 break
 
-            # Step 2: Boundary overlap trimming (lower-priority chunk only)
             prefix_overlap = _find_suffix_prefix_overlap(
                 ex_text, text, min_overlap=min_overlap, max_overlap=max_overlap
             )

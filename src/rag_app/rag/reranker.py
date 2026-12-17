@@ -1,3 +1,5 @@
+"""Rerank retrieved documents and optionally compress their context."""
+
 import re
 
 from dotenv import load_dotenv
@@ -10,6 +12,7 @@ from rag_app.core.config import (
     ENV_FILE,
     FINAL_K,
     MAX_TOP_K,
+    MIN_RELEVANCE_SCORE,
     MODEL,
     RERANK_CACHE_DIR,
     RERANK_SCORE_THRESHOLD,
@@ -28,7 +31,12 @@ compression_chain = compression_prompt | llm.with_structured_output(CompressedCo
 
 
 @traceable(name="rerank_documents")
-def rerank_documents(question: str, documents: list[Document]) -> list[Document]:
+def rerank_documents(
+    question: str,
+    documents: list[Document],
+    min_relevance_score: float = MIN_RELEVANCE_SCORE,
+) -> list[Document]:
+    """Rerank documents, discard low-relevance results, and apply the top-k policy."""
     if not documents:
         return []
 
@@ -38,6 +46,12 @@ def rerank_documents(question: str, documents: list[Document]) -> list[Document]
     ]
     rerank_request = RerankRequest(query=question, passages=passages)
     results = ranker.rerank(rerank_request)
+    if not results:
+        return []
+
+    top_score = max(float(item["score"]) for item in results)
+    if top_score < min_relevance_score:
+        return []
 
     scored_docs: list[Document] = []
     for item in results:
@@ -88,18 +102,21 @@ def select_flexible_top_k(
 
 @traceable(name="compress_context")
 def compress_context(question: str, documents: list[Document]) -> list[Document]:
+    """Extract relevant text from retrieved documents, preserving source metadata."""
     if not documents:
         return []
 
     formatted_docs = "\n\n".join(
-        f"[Doc {i}] {re.sub(r'\\s+', ' ', doc.page_content).strip()}"
+        f"[Doc {i}] {re.sub(r'\s+', ' ', doc.page_content).strip()}"
         for i, doc in enumerate(documents, start=1)
     )
 
-    result = compression_chain.invoke({
-        "question": question,
-        "documents": formatted_docs,
-    })
+    result = compression_chain.invoke(
+        {
+            "question": question,
+            "documents": formatted_docs,
+        }
+    )
 
     compressed_docs: list[Document] = []
     seen_indices: set[int] = set()

@@ -1,3 +1,5 @@
+"""Generate grounded answers and format their supporting source references."""
+
 import re
 
 from dotenv import load_dotenv
@@ -15,9 +17,10 @@ llm = ChatGroq(model=MODEL, temperature=0)
 generation_chain = generation_prompt | llm | StrOutputParser()
 
 
-def extract_sources(documents: list[Document]) -> list[dict]:
-    sources = []
-    seen = set()
+def extract_sources(documents: list[Document]) -> list[dict[str, object]]:
+    """Extract unique video identifiers and titles in first-seen order."""
+    sources: list[dict[str, object]] = []
+    seen: set[tuple[object, object]] = set()
 
     for doc in documents:
         video_number = doc.metadata.get("video_number", "N/A")
@@ -35,6 +38,7 @@ def extract_sources(documents: list[Document]) -> list[dict]:
 
 @traceable(name="augment_context")
 def augment_context(documents: list[Document]) -> str:
+    """Format retrieved documents as the generator's video-labeled context."""
     return "\n\n".join(
         f"[Video {doc.metadata.get('video_number', 'N/A')}]\n{doc.page_content}"
         for doc in documents
@@ -42,6 +46,7 @@ def augment_context(documents: list[Document]) -> str:
 
 
 def format_sources(documents: list[Document], answer: str) -> str:
+    """Format only source entries whose video numbers are cited in the answer."""
     cited = {
         num.strip()
         for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", answer)
@@ -62,11 +67,18 @@ def format_sources(documents: list[Document], answer: str) -> str:
 
 @traceable(name="generate_answer")
 def generate_answer(question: str, documents: list[Document]) -> str:
-    """Isolated generator step for generation-only evaluation."""
-    answer = generation_chain.invoke({
-        "question": question,
-        "context": augment_context(documents),
-    }).strip()
+    """Generate an answer grounded in documents, adding matching source details."""
+    if not documents:
+        return "The provided transcripts do not contain information about this topic."
+    answer = (
+        generation_chain.invoke({
+            "question": question,
+            "context": augment_context(documents),
+        })
+        .strip()
+        .replace("【", "[")
+        .replace("】", "]")
+    )
 
     sources_block = format_sources(documents, answer)
     return f"{answer}\n\nSources:\n{sources_block}" if sources_block else answer

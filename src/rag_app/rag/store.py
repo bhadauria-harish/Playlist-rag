@@ -1,3 +1,5 @@
+"""Initialize the persistent vector store and its in-memory BM25 index."""
+
 import re
 
 from dotenv import load_dotenv
@@ -17,6 +19,7 @@ load_dotenv(ENV_FILE, override=True)
 
 
 def load_store() -> Chroma:
+    """Create the configured Chroma store with normalized CPU embeddings."""
     embeddings = HuggingFaceEmbeddings(
         model_name=EMBEDDING_MODEL,
         model_kwargs={"device": "cpu"},
@@ -34,10 +37,12 @@ def load_store() -> Chroma:
 
 
 def tokenize(text: str) -> list[str]:
+    """Split text into lowercase word tokens for BM25 search."""
     return re.findall(r"\w+", text.lower())
 
 
 def build_bm25_index(store: Chroma) -> tuple[BM25Okapi | None, list[Document]]:
+    """Build a BM25 index from the documents currently stored in Chroma."""
     raw = store.get(include=["documents", "metadatas"])
     texts = raw.get("documents") or []
     metadatas = raw.get("metadatas") or [{} for _ in texts]

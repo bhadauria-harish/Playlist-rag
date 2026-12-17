@@ -1,12 +1,15 @@
+"""Coordinate the retrieval, post-processing, and answer-generation stages."""
+
 from contextlib import nullcontext
 import time
+from typing import Any
 
 from langsmith import traceable
 
 try:
     from langchain_core.callbacks import get_usage_metadata_callback
 except ImportError:
-    def get_usage_metadata_callback():
+    def get_usage_metadata_callback() -> Any:
         return nullcontext()
 
 import rag_app.core.config as cfg
@@ -31,8 +34,8 @@ def _get_active_toggles() -> dict[str, bool]:
 def retrieve_and_compress(
     question: str,
     forced_strategy: str | None = None,
-) -> dict:
-    """Eval point 1: runs strategy selection -> retrieval -> reranking -> deduplication -> compression."""
+) -> dict[str, Any]:
+    """Run strategy selection, retrieval, reranking, and context post-processing."""
     toggles = _get_active_toggles()
     timings_ms: dict[str, float] = {}
     t_start = time.perf_counter()
@@ -88,8 +91,8 @@ def retrieve_and_compress(
 def run_rag(
     question: str,
     forced_strategy: str | None = None,
-) -> dict:
-    """End-to-end pipeline returning retrieved context, final answer, source metadata, timings, and token usage."""
+) -> dict[str, Any]:
+    """Return the generated answer, retrieved context, sources, timings, and usage."""
     t_total = time.perf_counter()
 
     with get_usage_metadata_callback() as usage_cb:
