@@ -1,0 +1,446 @@
+{
+  "config_hash": "540f9b69fc88673f",
+  "active_toggles": [
+    "ROUTING",
+    "HYBRID_SEARCH",
+    "RERANKING",
+    "DEDUPLICATION"
+  ],
+  "rerank_score_threshold": 0.7,
+  "max_top_k": 6,
+  "judge_model": "openai/gpt-4o-mini",
+  "threshold": 0.7,
+  "summary": {
+    "1_retrieval": {
+      "deterministic": {
+        "Recall@20": 1.0,
+        "Recall@5": 1.0,
+        "Hit@5": 1.0,
+        "MRR@5": 0.75,
+        "nDCG@5": 0.607
+      },
+      "llm_judged": {
+        "ContextualRecall": {
+          "mean_score": 0.875,
+          "passed": 2,
+          "evaluated": 2
+        },
+        "ContextualPrecision": {
+          "mean_score": 0.9584,
+          "passed": 2,
+          "evaluated": 2
+        },
+        "ContextualRelevancy": {
+          "mean_score": 0.4859,
+          "passed": 0,
+          "evaluated": 2
+        }
+      }
+    },
+    "2_generation": {
+      "llm_judged": {
+        "Faithfulness": {
+          "mean_score": 0.875,
+          "passed": 2,
+          "evaluated": 2
+        },
+        "AnswerRelevancy": {
+          "mean_score": 1.0,
+          "passed": 2,
+          "evaluated": 2
+        },
+        "AnswerCorrectness": {
+          "mean_score": 0.65,
+          "passed": 1,
+          "evaluated": 2
+        }
+      },
+      "deterministic": {
+        "CitationAccuracy": 0.0,
+        "AbstentionRate": 1.0
+      }
+    },
+    "3_router": {
+      "RoutingAccuracy": 1.0,
+      "ConfusionMatrix": {
+        "hyde": {
+          "hyde": 2
+        },
+        "rag_fusion": {
+          "rag_fusion": 1
+        }
+      },
+      "RoutingImpact_Recall@5_dynamic": 1.0,
+      "RoutingImpact_Recall@5_direct": 1.0,
+      "RoutingImpact_MRR@5_dynamic": 0.75,
+      "RoutingImpact_MRR@5_direct": 0.75
+    },
+    "4_system": {
+      "Latency_ms": {
+        "routing": {
+          "p50": 849.06,
+          "p95": 1057.03
+        },
+        "retrieval": {
+          "p50": 1482.79,
+          "p95": 2015.38
+        },
+        "rerank": {
+          "p50": 294.34,
+          "p95": 1045.3
+        },
+        "post_process": {
+          "p50": 1.01,
+          "p95": 3.69
+        },
+        "generation": {
+          "p50": 952.09,
+          "p95": 1998.09
+        },
+        "total": {
+          "p50": 4196.8,
+          "p95": 5438.14
+        }
+      },
+      "TokenUsagePerQuery": {
+        "avg_input": 1639.6667,
+        "avg_output": 999.6667,
+        "avg_total": 2639.3333,
+        "total_all_queries": 7918
+      },
+      "IncrementalIndexing_SHA256": {
+        "total_files": 19,
+        "skipped_unchanged": 16,
+        "reembedded": 3,
+        "skip_rate": 0.8421
+      }
+    },
+    "5_triage": {
+      "retrieval_limited": [],
+      "generation_or_eval_limited": [
+        "g002 (ContextualRecall=1.0, AnswerCorrectness=0.6)"
+      ],
+      "abstention_failures": [],
+      "router_mismatches": []
+    }
+  },
+  "records": [
+    {
+      "id": "g001",
+      "in_scope": true,
+      "input": "Why is vibe testing insufficient for evaluating production-grade LLM applications?",
+      "expected_strategy": "hyde",
+      "chosen_strategy": "hyde",
+      "retrieved_videos": [
+        1,
+        6,
+        1,
+        17,
+        6,
+        1,
+        6,
+        1,
+        19,
+        6,
+        6,
+        18,
+        6,
+        7,
+        17,
+        19,
+        7,
+        8,
+        6,
+        7
+      ],
+      "reranked_videos": [
+        1,
+        1,
+        1,
+        1,
+        6
+      ],
+      "contexts": [
+        "LLM based applications. The problem is that the vibe testing is informal. It is subjective. And usually it is not repeatable. It is not like when you build your next version of your project, you can evaluate the same methodology properly. And this is the biggest flaw. The biggest flaw of vibe testing is that only this is the only personal project that works on the same level. If you have a production grade project, you cannot use it via vibe testing. If you have kept it, then it can be very",
+        "of vibe testing. So vibe testing basically means casually trying an LLM application with a few prompts and judging it by feel. So you are not getting any metric here. You are just telling me on the basis of feel that the application is correct. Or not. So basically I asked 5-10 questions. The answers looked good. So I think it works. We use this philosophy. Whenever we build any kind of personal project,",
+        "bad. And I want to reinforce your mind. So I will tell you three case studies. Three very famous case studies that have been in the past. Where people have exactly the same mistake. The application of LLM based was made. They have tested it and deployed it. So let me tell you the first case study. First story. Not story because it is true. So this incident is air Canada. So there was this guy, who was a",
+        "any proper LLM. But yes, we have made a question and asked. We thought that the answer is correct. So we agreed that our project is correct. Now, the thing is that you have to test the way you are going to do it. Where you are just asking 3-4 questions, and you are coming to your mind. This is a term that is called vibe testing. It is like vibe coding, and vibe testing. I have written a definition",
+        "and any risk could arise. I told you two or three case studies at the very beginning: the Air Canada chart and the GPT one. So, you remember, you can't deploy an LLM-based software into production without testing it. The first advantage offline eval offers is that it allows for pre-release testing. I can properly test my eval before releasing it. Let me tell you something interesting here. You'll probably learn this in the LLM Obs () course: the entire process of building, testing, and"
+      ],
+      "answer": "Vibe testing is insufficient for production‑grade LLM applications because it is informal, subjective, and not repeatable, providing no quantitative metrics and only a “feel‑based” judgment that works for personal projects but not for reliable, large‑scale deployments【1】. This lack of rigorous, repeatable evaluation means production systems cannot be safely tested or validated before release【1】.",
+      "timings_ms": {
+        "routing": 635.06,
+        "retrieval": 1174.01,
+        "rerank": 294.34,
+        "post_process": 3.99,
+        "generation": 952.09,
+        "total": 3059.62
+      },
+      "token_usage": {
+        "input": 1543,
+        "output": 648,
+        "total": 2191
+      },
+      "metrics": {
+        "Recall@20": 1.0,
+        "Recall@5": 1.0,
+        "Hit@5": 1.0,
+        "MRR@5": 1.0,
+        "nDCG@5": 0.8688,
+        "CitationAccuracy": 0.0,
+        "ContextualRecall": {
+          "score": 0.75,
+          "passed": true,
+          "reason": "The score is 0.75 because while the first node in retrieval context supports the informal and subjective nature of vibe testing (sentence 1), it lacks a direct reference to 'production-grade applications', which slightly weakens the overall attribution."
+        },
+        "ContextualPrecision": {
+          "score": 0.9167,
+          "passed": true,
+          "reason": "The score is 0.92 because the relevant nodes are well-ranked, with the first, second, and fourth nodes providing strong support for the claim about vibe testing's insufficiency. However, the presence of two irrelevant nodes ranked third and fifth, which discuss unrelated topics, slightly lowers the score."
+        },
+        "ContextualRelevancy": {
+          "score": 0.5172,
+          "passed": false,
+          "reason": "The score is 0.52 because while some relevant statements highlight the informal and subjective nature of vibe testing, such as 'vibe testing is informal' and 'you are not getting any metric here,' many statements in the retrieval context do not directly address the insufficiency of vibe testing for evaluating production-grade LLM applications."
+        },
+        "Faithfulness": {
+          "score": 1.0,
+          "passed": true,
+          "reason": "The score is 1.00 because there are no contradictions, indicating that the actual output aligns perfectly with the retrieval context."
+        },
+        "AnswerRelevancy": {
+          "score": 1.0,
+          "passed": true,
+          "reason": "The score is 1.00 because the response directly addresses the question about vibe testing and its insufficiency for evaluating production-grade LLM applications without any irrelevant statements."
+        },
+        "AnswerCorrectness": {
+          "score": 0.7,
+          "passed": true,
+          "reason": "The actual_output correctly identifies the informal, subjective, and non-repeatable nature of vibe testing, aligning with the expected_output. However, it lacks the specific mention of the number of prompts (3 to 10) and the potential for severe failures when deployed to users, which are key details in the expected_output. This omission affects the completeness of the response."
+        }
+      },
+      "direct_baseline_videos": [
+        1,
+        1,
+        1,
+        1,
+        6
+      ]
+    },
+    {
+      "id": "g002",
+      "in_scope": true,
+      "input": "How do model evals differ from application evals in LLM systems, and why are application evals necessary even when using a top-performing foundation model?",
+      "expected_strategy": "rag_fusion",
+      "chosen_strategy": "rag_fusion",
+      "retrieved_videos": [
+        2,
+        11,
+        7,
+        7,
+        6,
+        11,
+        7,
+        14,
+        2,
+        2,
+        7,
+        7,
+        4,
+        2,
+        7,
+        14,
+        6,
+        17,
+        2,
+        2,
+        5,
+        19,
+        7,
+        15,
+        4,
+        2,
+        8,
+        19,
+        8,
+        4,
+        7,
+        4,
+        16,
+        13,
+        5,
+        7,
+        14,
+        12,
+        3,
+        8,
+        12,
+        6,
+        8,
+        1,
+        6,
+        16,
+        3,
+        17,
+        5,
+        8,
+        8,
+        16,
+        18,
+        17,
+        5,
+        16,
+        6,
+        5,
+        12,
+        2,
+        12,
+        18,
+        16,
+        10,
+        2,
+        2,
+        2,
+        4,
+        8
+      ],
+      "reranked_videos": [
+        4,
+        7,
+        11,
+        12,
+        2,
+        7
+      ],
+      "contexts": [
+        "in the definition. And I had told you a very important thing. That LLM evals have two types. One is Model EVAL and the other is Application EVAL. What is Model EVAL? Let's evaluate LLM. For this, we use benchmarks. What is the application EVAL? When you evaluate LLM application, I had told you that this whole course will revolve around application EVAL. As an AI engineer, your application will go over time. Model EVALs generally lap frontier. You should know that you can decide how to use LLM",
+        "Model evals are those evals that we use specifically to evaluate LLMs. And application evals are those that we use to evaluate LLM-based applications. And I told you that the main focus of this course will be application evals. This is where you'll learn rack evaluations, agent evaluations, and so on. Right? After that, we discussed an eval pipeline: basically how evals work . Then we discussed an interesting point: why do we need multiple eval pipelines? And in the last video, we covered an",
+        "One is model evals and the other is application evals. And I had told you in the beginning that we will focus more on application evals. But before that, we will study model evals a little bit. Alright? Then we started focusing on model evals. In model evals , I had told you very early on that there are two types of model evals. One is benchmarks, with the help of which you can test very specific LLM capabilities. Alright? Knowledge, reasoning, math. So to check these things, there are some",
+        "where we understood why LLM evals are needed. What LLM evals are—all these things were covered. We discussed reference-based evals and reference-free evals. We discussed online evals, offline evals, all these concepts, and the most important concept we discussed was that there are two types of LLM evals. One is model evals and the other is application evals. And we had talked about focusing more on application evals. But we went ahead and covered model evals first, which we have been doing in",
+        "are used. After deploying the whole whole monitoring setup the whole feedback loop is there. So you might understand that you are making a proper LLM based application. So you are making a LLM just one component. You have to add a lot of other things to it. And that is why application evals is such an important topic. Only model evaluation will not work. Model evaluation is knowing how capable the model is. But the entire system has been created. It should work properly. A very good analogy is",
+        "how to connect— I understand all of that. So, just there with me, even if you know what we've covered so far. I'll just give you a quick recap. We started with \"Why Do We Need LLM Evaluations?\" Then we discussed \"What Exactly Are LLM Evaluations?\" Here, we discussed a very important point: there are two types of LLM Evaluations. There are model evals and application evals. Did you tell me that?"
+      ],
+      "answer": "Model evals benchmark the LLM itself—using tests of knowledge, reasoning, math, etc.—whereas application evals assess the performance of the entire LLM‑based system, including pipelines, agents, and integration components【4】【11】. Application evals are required because even a top‑performing foundation model only tells you how capable the model is; the surrounding architecture and real‑world usage must also be verified to ensure the whole application works correctly【2】.",
+      "timings_ms": {
+        "routing": 849.06,
+        "retrieval": 1482.79,
+        "rerank": 1128.74,
+        "post_process": 1.01,
+        "generation": 2114.31,
+        "total": 5576.07
+      },
+      "token_usage": {
+        "input": 1781,
+        "output": 1314,
+        "total": 3095
+      },
+      "metrics": {
+        "Recall@20": 1.0,
+        "Recall@5": 1.0,
+        "Hit@5": 1.0,
+        "MRR@5": 0.5,
+        "nDCG@5": 0.3452,
+        "CitationAccuracy": 0.0,
+        "ContextualRecall": {
+          "score": 1.0,
+          "passed": true,
+          "reason": "The score is 1.00 because all sentences in the expected output are well-supported by the corresponding nodes in the retrieval context, demonstrating a strong alignment between the content and the context."
+        },
+        "ContextualPrecision": {
+          "score": 1.0,
+          "passed": true,
+          "reason": "The score is 1.00 because all nodes in the retrieval contexts are relevant and provide clear distinctions between model evals and application evals. Each node, starting from the first, effectively addresses the differences and necessity of application evals, ensuring that irrelevant nodes do not detract from the overall relevance."
+        },
+        "ContextualRelevancy": {
+          "score": 0.4545,
+          "passed": false,
+          "reason": "The score is 0.45 because while the retrieval context mentions that 'LLM evals have two types. One is Model EVAL and the other is Application EVAL,' much of the context is irrelevant, such as statements that do not directly address the differences or necessity of application evals, like 'your application will go over time' and 'basically how evals work.' This disconnect leads to a lower relevancy score."
+        },
+        "Faithfulness": {
+          "score": 0.75,
+          "passed": true,
+          "reason": "The score is 0.75 because the actual output incorrectly emphasizes the importance of application evals solely on model capabilities, neglecting their role in assessing the performance of the entire LLM-based system."
+        },
+        "AnswerRelevancy": {
+          "score": 1.0,
+          "passed": true,
+          "reason": "The score is 1.00 because the response directly addresses the differences between model evals and application evals in LLM systems, providing relevant insights without any irrelevant statements."
+        },
+        "AnswerCorrectness": {
+          "score": 0.6,
+          "passed": false,
+          "reason": "The actual_output correctly distinguishes between model evals and application evals, capturing the essence of their purposes. However, it lacks some key details present in the expected_output, such as specific capabilities tested in model evals and the comprehensive nature of application evals. Additionally, while it mentions the necessity of application evals, it does not fully elaborate on the various components that need evaluation, which weakens its completeness."
+        }
+      },
+      "direct_baseline_videos": [
+        4,
+        7,
+        11,
+        2,
+        12,
+        7
+      ]
+    },
+    {
+      "id": "g012",
+      "in_scope": false,
+      "input": "How does HNSW indexing improve vector similarity search speed in ChromaDB?",
+      "expected_strategy": "hyde",
+      "chosen_strategy": "hyde",
+      "retrieved_videos": [
+        17,
+        9,
+        11,
+        13,
+        17,
+        18,
+        12,
+        15,
+        2,
+        16,
+        19,
+        9,
+        13,
+        15,
+        6,
+        9,
+        9,
+        6,
+        9,
+        9
+      ],
+      "reranked_videos": [
+        17,
+        13,
+        12,
+        19,
+        11
+      ],
+      "contexts": [
+        "one more way written as well. This is actually interesting, that you can optimize the distance of your infrastructure. Which basically means, suppose your setup is such that your vector database is hosted on a server, and it's in Mumbai. And for your reranker, you are also using an API. Suppose you are using the Cohere API. Cohere is a company that provides you with a reranking API. You give it a question and your context. It will return the reranked context to you . So, suppose that is hosted",
+        "can improve. The recall has become quite good. Man, don't worry too much about recall now. It has a 93%pass rate. But how to increase precision? We need to increase precision a little bit. We will change overlap. Yes, perfect. Rahul said exactly the right thing. What if we implement a reranker? Bringing a reranker into the picture always increases precision, and you can probably understand the reason yourself . We had a very detailed discussion that contextual precision not only tells how much",
+        "I am pretty sure you must have read it so many times by now that you know how RAG works. There is a retriever, a generator, and a vector database. There is an embedding model. You understand all of that. So, I am not going into its working. I am just roughly explaining the problem statement to you. That we are going to build a simple CampusX doubt solver for this particular course. I am not talking about other courses. Just the LLM course. Because we have the transcript for every lecture of",
+        "else not visible here? This is my question. Imagine our RAG chatbot ; exactly, Shruti is asking the right question: where is the retrieval? There is no mention of retrieval in this entire sequence. Retrieval is not being discussed at all. Even the process of fetching documents from the vector database takes time. That isn't mentioned here either. Then we also used a reranker. That is not being mentioned here either. So, this is the problem. The problem is that our default LangSmith code is",
+        "can guide you. This entire thing works on a concept called KV cache. There is a very famous concept called KV caching. We will also study it in the future. It is related to the attention mechanism. You kind of cache those K and V vectors that are in the attention mechanism. And that is the reason why this entire optimization comes into the picture. But regardless, I have tried doing these calculations. If you were paying around ₹ 1 lakh to use the table, then there is a good chance you can"
+      ],
+      "answer": "The provided transcripts do not contain information about this topic.",
+      "timings_ms": {
+        "routing": 1080.14,
+        "retrieval": 2074.56,
+        "rerank": 231.84,
+        "post_process": 0.14,
+        "generation": 809.95,
+        "total": 4196.8
+      },
+      "token_usage": {
+        "input": 1595,
+        "output": 1037,
+        "total": 2632
+      },
+      "metrics": {
+        "Abstention": true
+      }
+    }
+  ],
+  "elapsed_seconds": 131.27
+}
