@@ -1,0 +1,345 @@
+{"baseline":[{
+  "config_hash": "6f6f964999435cd0",
+  "active_toggles": [],
+  "judge_model": "openai/gpt-4o-mini",
+  "threshold": 0.7,
+  "summary": {
+    "1_retrieval": {
+      "deterministic": {
+        "Recall@5": 0.8796,
+        "Hit@5": 1.0,
+        "MRR@5": 0.7685,
+        "nDCG@5": 0.6675
+      },
+      "llm_judged": {
+        "ContextualRecall": {
+          "mean_score": 0.562,
+          "passed": 8,
+          "evaluated": 18
+        },
+        "ContextualPrecision": {
+          "mean_score": 0.7329,
+          "passed": 10,
+          "evaluated": 18
+        },
+        "ContextualRelevancy": {
+          "mean_score": 0.3406,
+          "passed": 1,
+          "evaluated": 18
+        }
+      }
+    },
+    "2_generation": {
+      "llm_judged": {
+        "Faithfulness": {
+          "mean_score": 0.8883,
+          "passed": 15,
+          "evaluated": 18
+        },
+        "AnswerRelevancy": {
+          "mean_score": 0.9819,
+          "passed": 18,
+          "evaluated": 18
+        },
+        "AnswerCorrectness": {
+          "mean_score": 0.5889,
+          "passed": 5,
+          "evaluated": 18
+        }
+      },
+      "deterministic": {
+        "CitationAccuracy": 0.5458,
+        "AbstentionRate": 0.6667
+      }
+    },
+    "3_router": {
+      "enabled": false,
+      "strategy": "direct"
+    },
+    "4_system": {
+      "Latency_ms": {
+        "retrieval": {
+          "p50": 86.53,
+          "p95": 195.59
+        },
+        "generation": {
+          "p50": 1658.1,
+          "p95": 2890.99
+        },
+        "total": {
+          "p50": 1771.41,
+          "p95": 2952.27
+        }
+      },
+      "TokenUsagePerQuery": {
+        "avg_input": 821.6667,
+        "avg_output": 527.2857,
+        "avg_total": 1348.9524,
+        "total_all_queries": 28328
+      },
+      "IncrementalIndexing_SHA256": {
+        "total_files": 19,
+        "skipped_unchanged": 19,
+        "reembedded": 0,
+        "skip_rate": 1.0
+      }
+    }
+  }
+}],
+"full_suite":{"config_hash": "ff1de251dd1100e4",
+  "active_toggles": [
+    "ROUTING",
+    "HYBRID_SEARCH",
+    "RERANKING",
+    "DEDUPLICATION"
+  ],
+  "judge_model": "openai/gpt-4o-mini",
+  "threshold": 0.7,
+  "summary": {
+    "1_retrieval": {
+      "deterministic": {
+        "Recall@20": 0.9444,
+        "Recall@5": 0.963,
+        "Hit@5": 1.0,
+        "MRR@5": 0.8241,
+        "nDCG@5": 0.6399
+      },
+      "llm_judged": {
+        "ContextualRecall": {
+          "mean_score": 0.6393,
+          "passed": 10,
+          "evaluated": 18
+        },
+        "ContextualPrecision": {
+          "mean_score": 0.6727,
+          "passed": 8,
+          "evaluated": 18
+        },
+        "ContextualRelevancy": {
+          "mean_score": 0.3742,
+          "passed": 1,
+          "evaluated": 18
+        }
+      }
+    },
+    "2_generation": {
+      "llm_judged": {
+        "Faithfulness": {
+          "mean_score": 0.8392,
+          "passed": 17,
+          "evaluated": 18
+        },
+        "AnswerRelevancy": {
+          "mean_score": 0.9298,
+          "passed": 18,
+          "evaluated": 18
+        },
+        "AnswerCorrectness": {
+          "mean_score": 0.55,
+          "passed": 4,
+          "evaluated": 18
+        }
+      },
+      "deterministic": {
+        "CitationAccuracy": 0.6238,
+        "AbstentionRate": 0.6667
+      }
+    },
+    "3_router": {
+      "RoutingAccuracy": 0.65,
+      "ConfusionMatrix": {
+        "hyde": {
+          "direct": 2,
+          "hyde": 2
+        },
+        "rag_fusion": {
+          "rag_fusion": 5
+        },
+        "direct": {
+          "direct": 2
+        },
+        "step_back": {
+          "decomposition": 1,
+          "hyde": 1,
+          "direct": 1,
+          "step_back": 1
+        },
+        "decomposition": {
+          "hyde": 2,
+          "decomposition": 3
+        }
+      },
+      "RoutingImpact_Recall@5_dynamic": 0.963,
+      "RoutingImpact_Recall@5_direct": 0.9444,
+      "RoutingImpact_MRR@5_dynamic": 0.8241,
+      "RoutingImpact_MRR@5_direct": 0.8028
+    },
+    "4_system": {
+      "Latency_ms": {
+        "routing": {
+          "p50": 870.21,
+          "p95": 1953.14
+        },
+        "retrieval": {
+          "p50": 1192.66,
+          "p95": 2687.5
+        },
+        "rerank": {
+          "p50": 655.03,
+          "p95": 1389.35
+        },
+        "post_process": {
+          "p50": 2.6,
+          "p95": 9.9
+        },
+        "generation": {
+          "p50": 1702.78,
+          "p95": 3298.96
+        },
+        "total": {
+          "p50": 4713.41,
+          "p95": 7818.7
+        }
+      },
+      "TokenUsagePerQuery": {
+        "avg_input": 1512.0952,
+        "avg_output": 924.5714,
+        "avg_total": 2436.6667,
+        "total_all_queries": 51170
+      },
+      "IncrementalIndexing_SHA256": {
+        "total_files": 19,
+        "skipped_unchanged": 19,
+        "reembedded": 0,
+        "skip_rate": 1.0
+      }
+    }
+  }},
+  "full_suite_V2":{"config_hash": "399aaea27dfde51a",
+  "active_toggles": [
+    "ROUTING",
+    "HYBRID_SEARCH",
+    "RERANKING",
+    "DEDUPLICATION"
+  ],
+  "judge_model": "openai/gpt-4o-mini",
+  "threshold": 0.7,
+  "summary": {
+    "1_retrieval": {
+      "deterministic": {
+        "Recall@20": 1.0,
+        "Recall@5": 0.8981,
+        "Hit@5": 0.9444,
+        "MRR@5": 0.8194,
+        "nDCG@5": 0.6095
+      },
+      "llm_judged": {
+        "ContextualRecall": {
+          "mean_score": 0.7841,
+          "passed": 13,
+          "evaluated": 18
+        },
+        "ContextualPrecision": {
+          "mean_score": 0.8743,
+          "passed": 16,
+          "evaluated": 18
+        },
+        "ContextualRelevancy": {
+          "mean_score": 0.413,
+          "passed": 2,
+          "evaluated": 18
+        }
+      }
+    },
+    "2_generation": {
+      "llm_judged": {
+        "Faithfulness": {
+          "mean_score": 0.8614,
+          "passed": 15,
+          "evaluated": 18
+        },
+        "AnswerRelevancy": {
+          "mean_score": 0.8894,
+          "passed": 17,
+          "evaluated": 18
+        },
+        "AnswerCorrectness": {
+          "mean_score": 0.5278,
+          "passed": 3,
+          "evaluated": 18
+        }
+      },
+      "deterministic": {
+        "CitationAccuracy": 0.641,
+        "AbstentionRate": 1.0
+      }
+    },
+    "3_router": {
+      "RoutingAccuracy": 0.6667,
+      "ConfusionMatrix": {
+        "hyde": {
+          "hyde": 4
+        },
+        "rag_fusion": {
+          "rag_fusion": 5
+        },
+        "direct": {
+          "hyde": 1,
+          "direct": 2
+        },
+        "step_back": {
+          "decomposition": 2,
+          "hyde": 2
+        },
+        "decomposition": {
+          "decomposition": 3,
+          "hyde": 2
+        }
+      },
+      "RoutingImpact_Recall@5_dynamic": 0.8981,
+      "RoutingImpact_Recall@5_direct": 0.8981,
+      "RoutingImpact_MRR@5_dynamic": 0.8194,
+      "RoutingImpact_MRR@5_direct": 0.7935
+    },
+    "4_system": {
+      "Latency_ms": {
+        "routing": {
+          "p50": 663.65,
+          "p95": 2112.44
+        },
+        "retrieval": {
+          "p50": 1342.76,
+          "p95": 1761.61
+        },
+        "rerank": {
+          "p50": 1428.12,
+          "p95": 3902.08
+        },
+        "post_process": {
+          "p50": 4.93,
+          "p95": 21.79
+        },
+        "generation": {
+          "p50": 1440.83,
+          "p95": 2765.96
+        },
+        "total": {
+          "p50": 4804.49,
+          "p95": 7748.79
+        }
+      },
+      "TokenUsagePerQuery": {
+        "avg_input": 1694.7619,
+        "avg_output": 1119.2381,
+        "avg_total": 2814.0,
+        "total_all_queries": 59094
+      },
+      "IncrementalIndexing_SHA256": {
+        "total_files": 19,
+        "skipped_unchanged": 19,
+        "reembedded": 0,
+        "skip_rate": 1.0
+      }
+    }
+  }}
+}
