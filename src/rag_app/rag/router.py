@@ -24,15 +24,25 @@ llm = ChatGroq(model=ROUTER_MODEL, temperature=0)
 strategy_chain = selector_prompt | llm.with_structured_output(StrategyChoice)
 
 
+REFUSAL_RE = re.compile(
+    r"(i['’]m sorry|sorry|can['’]t\s+(?:help|assist|comply|fulfill|provide)|"
+    r"cannot\s+(?:help|assist|comply|fulfill|provide)|"
+    r"unable to\s+(?:help|assist|comply|fulfill|provide)|"
+    r"content_policy|safety\s+policy)",
+    re.IGNORECASE,
+)
+
+
 @traceable(name="select_retrieval_strategy")
 def select_strategy(question: str) -> str:
-    """Choose a retrieval strategy, falling back to direct search for tool errors."""
+    """Choose a retrieval strategy, routing safety refusals to unsafe."""
     try:
         result = strategy_chain.invoke({"question": question})
         return result.strategy
     except BadRequestError as err:
-        if "tool_use_failed" in str(err):
-            return "direct"
+        err_text = str(err)
+        if "tool_use_failed" in err_text or "json_validate_failed" in err_text:
+            return "unsafe" if REFUSAL_RE.search(err_text) else "direct"
         raise
 
 

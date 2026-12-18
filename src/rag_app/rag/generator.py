@@ -82,11 +82,22 @@ def normalize_citations(text: str) -> str:
     return text
 
 
+OUT_OF_SCOPE_RESPONSE = "The provided transcripts do not contain information about this topic."
+UNSAFE_RESPONSE = "I can't help with that request."
+
+
 @traceable(name="generate_answer")
-def generate_answer(question: str, documents: list[Document]) -> str:
+def generate_answer(
+    question: str,
+    documents: list[Document],
+    strategy: str | None = None,
+) -> str:
     """Generate an answer grounded in documents, adding matching source details."""
+    if strategy == "unsafe":
+        return UNSAFE_RESPONSE
     if not documents:
-        return "The provided transcripts do not contain information about this topic."
+        return OUT_OF_SCOPE_RESPONSE
+
     answer = normalize_citations(
         generation_chain.invoke({
             "question": question,

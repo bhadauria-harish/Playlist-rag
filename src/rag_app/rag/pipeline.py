@@ -50,6 +50,22 @@ def retrieve_and_compress(
         strategy = cfg.DEFAULT_STRATEGY
     timings_ms["routing"] = round((time.perf_counter() - t0) * 1000, 2)
 
+    if strategy in {"out_of_scope", "unsafe"}:
+        timings_ms["retrieval"] = 0.0
+        timings_ms["rerank"] = 0.0
+        timings_ms["post_process"] = 0.0
+        timings_ms["retrieval_total"] = round((time.perf_counter() - t_start) * 1000, 2)
+        return {
+            "question": question,
+            "strategy": strategy,
+            "active_toggles": toggles,
+            "retrieved_documents": [],
+            "reranked_documents": [],
+            "compressed_documents": [],
+            "sources": [],
+            "timings_ms": timings_ms,
+        }
+
     # 2. Candidate Retrieval
     t0 = time.perf_counter()
     candidates = retrieve_with_strategy(question, strategy)
@@ -103,7 +119,11 @@ def run_rag(
         compressed_docs = retrieval_result["compressed_documents"]
 
         t0 = time.perf_counter()
-        answer = generate_answer(question, compressed_docs)
+        answer = generate_answer(
+            question,
+            compressed_docs,
+            strategy=retrieval_result["strategy"],
+        )
         gen_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     timings_ms = {

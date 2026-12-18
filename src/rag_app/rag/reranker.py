@@ -1,13 +1,16 @@
-"""Rerank retrieved documents and optionally compress their context."""
+"""Rerank retrieved documents, verify gray-zone sufficiency, and optionally compress context."""
 
 import re
 
 from dotenv import load_dotenv
 from flashrank import Ranker, RerankRequest
+from groq import BadRequestError
 from langchain_core.documents import Document
+from langchain_core.output_parsers import StrOutputParser
 from langchain_groq import ChatGroq
 from langsmith import traceable
 
+import rag_app.core.config as cfg
 from rag_app.core.config import (
     ENV_FILE,
     FINAL_K,
@@ -17,17 +20,55 @@ from rag_app.core.config import (
     RERANK_CACHE_DIR,
     RERANK_SCORE_THRESHOLD,
     RERANKER_MODEL,
+    ROUTER_MODEL,
 )
-from rag_app.rag.prompts import compression_prompt
+from rag_app.rag.prompts import compression_prompt, sufficiency_prompt
 from rag_app.schemas.rag import CompressedContext
 
 load_dotenv(ENV_FILE, override=True)
+
+GRAY_ZONE_THRESHOLD = float(getattr(cfg, "GRAY_ZONE_THRESHOLD", 0.35))
+
+REFUSAL_RE = re.compile(
+    r"(i['’]m sorry|sorry|can['’]t\s+(?:help|assist|comply|fulfill|provide)|"
+    r"cannot\s+(?:help|assist|comply|fulfill|provide)|"
+    r"unable to\s+(?:help|assist|comply|fulfill|provide)|"
+    r"content_policy|safety\s+policy)",
+    re.IGNORECASE,
+)
+
 llm = ChatGroq(model=MODEL, temperature=0)
+router_llm = ChatGroq(model=ROUTER_MODEL, temperature=0)
 
 RERANK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 ranker = Ranker(model_name=RERANKER_MODEL, cache_dir=str(RERANK_CACHE_DIR))
 
 compression_chain = compression_prompt | llm.with_structured_output(CompressedContext)
+sufficiency_chain = sufficiency_prompt | router_llm | StrOutputParser()
+
+
+@traceable(name="check_context_sufficiency")
+def is_context_sufficient(question: str, documents: list[Document]) -> bool:
+    """Verify gray-zone retrieval evidence with plain-text YES/NO (no tool calling)."""
+    if not documents:
+        return False
+
+    excerpts = "\n\n".join(
+        f"[{i}] {re.sub(r'\s+', ' ', doc.page_content).strip()[:500]}"
+        for i, doc in enumerate(documents[:3], start=1)
+    )
+    try:
+        verdict = sufficiency_chain.invoke(
+            {
+                "question": question,
+                "context": excerpts,
+            }
+        ).strip().upper()
+        return verdict.startswith("YES")
+    except BadRequestError as err:
+        if REFUSAL_RE.search(str(err)):
+            return False
+        raise
 
 
 @traceable(name="rerank_documents")
@@ -36,7 +77,7 @@ def rerank_documents(
     documents: list[Document],
     min_relevance_score: float = MIN_RELEVANCE_SCORE,
 ) -> list[Document]:
-    """Rerank documents, discard low-relevance results, and apply the top-k policy."""
+    """Rerank documents, discard low-relevance results, and verify gray-zone matches."""
     if not documents:
         return []
 
@@ -64,7 +105,11 @@ def rerank_documents(
             )
         )
 
-    return select_flexible_top_k(scored_docs)
+    selected = select_flexible_top_k(scored_docs)
+    if top_score < GRAY_ZONE_THRESHOLD and not is_context_sufficient(question, selected):
+        return []
+
+    return selected
 
 
 def select_flexible_top_k(
@@ -111,12 +156,18 @@ def compress_context(question: str, documents: list[Document]) -> list[Document]
         for i, doc in enumerate(documents, start=1)
     )
 
-    result = compression_chain.invoke(
-        {
-            "question": question,
-            "documents": formatted_docs,
-        }
-    )
+    try:
+        result = compression_chain.invoke(
+            {
+                "question": question,
+                "documents": formatted_docs,
+            }
+        )
+    except BadRequestError as err:
+        err_text = str(err)
+        if "tool_use_failed" in err_text or "json_validate_failed" in err_text:
+            return [] if REFUSAL_RE.search(err_text) else documents
+        raise
 
     compressed_docs: list[Document] = []
     seen_indices: set[int] = set()
