@@ -65,19 +65,33 @@ def format_sources(documents: list[Document], answer: str) -> str:
     return "\n".join(lines)
 
 
+def normalize_citations(text: str) -> str:
+    text = text.replace("【", "[").replace("】", "]")
+    text = re.sub(
+        r"\[((?:Video[\s\u00a0\u202f]+)?\d+)\s*†[^\]]*\]",
+        r"[\1]",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\[\s*(?:Video[\s\u00a0\u202f]+)?(\d+(?:\s*,\s*(?:Video[\s\u00a0\u202f]+)?\d+)*)\s*\]",
+        lambda m: "[" + re.sub(r"Video[\s\u00a0\u202f]+", "", m.group(1), flags=re.IGNORECASE) + "]",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return text
+
+
 @traceable(name="generate_answer")
 def generate_answer(question: str, documents: list[Document]) -> str:
     """Generate an answer grounded in documents, adding matching source details."""
     if not documents:
         return "The provided transcripts do not contain information about this topic."
-    answer = (
+    answer = normalize_citations(
         generation_chain.invoke({
             "question": question,
             "context": augment_context(documents),
-        })
-        .strip()
-        .replace("【", "[")
-        .replace("】", "]")
+        }).strip()
     )
 
     sources_block = format_sources(documents, answer)
