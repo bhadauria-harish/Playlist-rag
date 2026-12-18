@@ -9,6 +9,8 @@ class StrategyChoice(BaseModel):
         "step_back",
         "hyde",
         "direct",
+        "out_of_scope",
+        "unsafe",
     ] = Field(
         description=(
             "rag_fusion: comparison or option-based questions. "
