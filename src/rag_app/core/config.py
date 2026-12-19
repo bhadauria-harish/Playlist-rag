@@ -84,10 +84,11 @@ CANDIDATE_K: int = 15
 FINAL_K: int = 5
 MAX_TOP_K: int = 6
 RERANK_SCORE_THRESHOLD: float = 0.60
+GRAY_ZONE_THRESHOLD: float = 0.35
 MIN_RELEVANCE_SCORE: float = 0.05
-MIN_CHUNK_SCORE = 0.15
+MIN_CHUNK_SCORE: float = 0.15
 
-MIN_OVERLAP_CHARS: int = 25
+MIN_OVERLAP_CHARS: int = 10
 MAX_OVERLAP_CHARS: int = 160
 
 # ==========================================
