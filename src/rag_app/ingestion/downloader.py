@@ -7,9 +7,16 @@ import yt_dlp
 from deep_translator import GoogleTranslator
 from youtube_transcript_api import YouTubeTranscriptApi
 
+# Title Model
+from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage
+from langchain_groq import ChatGroq
+
 # ================ CONFIGURATION ================
 from rag_app.core.config import (
+    ENV_FILE,
     PLAYLIST_URL,
+    ROUTER_MODEL,
     START_FROM_VIDEO,
     TRANSCRIPTS_DIR,
     WHISPER_MODEL,
@@ -23,6 +30,41 @@ translator = GoogleTranslator(source="auto", target="en")
 whisper_model = None
 
 
+def clean_video_title(raw_title: str, title_llm: ChatGroq) -> str:
+    """Clean a YouTube title for search and filenames without losing core subtopics."""
+    prompt = (
+        "Clean this YouTube video title for technical indexing and filenames.\n"
+        "KEEP:\n"
+        "- The main topic AND all important subtopics, comparisons (A vs B), "
+        "named concepts, methods, frameworks, and tools.\n"
+        "- Do NOT summarize away secondary topics separated by '|' or ':'.\n"
+        "REMOVE ONLY:\n"
+        "- Channel/creator names (e.g., '| ChannelName'), playlist or course tags, "
+        "and episode/part numbers.\n"
+        "- Promotional or format wrappers (e.g., 'Explained', 'Mastering', "
+        "'Full Tutorial', '(Hands-On)', 'with Code Demo', emojis).\n"
+        "FORMAT:\n"
+        "- Fix obvious typos.\n"
+        "- Join a main topic and its subtitle/subtopics using ' - ' "
+        "(do not use '|', ':', '/', '\\\\', '?', '*', '\"', '<', '>').\n"
+        "- Return ONLY the single-line cleaned title, nothing else.\n\n"
+        f'YouTube Title: "{raw_title}"'
+    )
+    try:
+        response = title_llm.invoke([HumanMessage(content=prompt)])
+        cleaned = response.content.strip(" \"'\n\r")
+        cleaned = re.sub(r"\s*[:|]\s*", " - ", cleaned)
+        cleaned = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip(" -.")
+        if cleaned:
+            return cleaned
+    except Exception as error:
+        print(f"Title cleanup fallback ({error}); using stripped raw title.")
+
+    fallback = re.sub(r"\s*[:|]\s*", " - ", raw_title)
+    fallback = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", fallback)
+    return re.sub(r"\s+", " ", fallback).strip(" -.") or raw_title.strip()
+
 def safe_filename(title, index):
     title = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", title)
     title = title.strip(" .")[:140]
@@ -33,6 +75,7 @@ def save_transcript(index, title, video_id, text, method):
     filepath = os.path.join(OUTPUT_DIR, safe_filename(title, index))
 
     with open(filepath, "w", encoding="utf-8") as file:
+        file.write(f"Video_no: {index}\n")
         file.write(f"Title: {title}\n")
         file.write(f"URL: https://www.youtube.com/watch?v={video_id}\n")
         file.write(f"Transcript method: {method}\n")
@@ -141,6 +184,8 @@ def translate_hindi_captions(video_id):
 
 def main() -> None:
     os.makedirs(OUTPUT_DIR, exist_ok=True)
+    load_dotenv(ENV_FILE, override=True)
+    title_llm = ChatGroq(model=ROUTER_MODEL, temperature=0.0, max_retries=2)
 
     # ================ LOAD PLAYLIST ================
     try:
@@ -176,11 +221,14 @@ def main() -> None:
             continue
 
         video_id = video.get("id")
-        title = video.get("title") or f"video_{index}"
+        raw_title = video.get("title") or f"video_{index}"
 
         if not video_id:
-            failed.append((title, "Missing video ID"))
+            failed.append((raw_title, "Missing video ID"))
             continue
+
+        title = clean_video_title(raw_title, title_llm)
+        print(f"\n[{index}/{len(videos)}] {title}")
 
         print(f"\n[{index}/{len(videos)}] {title}")
 
