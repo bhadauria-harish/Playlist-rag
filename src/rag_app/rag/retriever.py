@@ -15,10 +15,10 @@ from rag_app.rag.store import bm25_docs, bm25_index, tokenize, vectorstore
 
 def document_key(doc: Document) -> str:
     """Return a stable identity for a document when source metadata is available."""
-    metadata = doc.metadata
+    metadata = doc.metadata or {}
     source = metadata.get("source_file", "")
     chunk = metadata.get("chunk_index", "")
-    if source and chunk != "":
+    if source and chunk is not None and chunk != "":
         return f"{source}:{chunk}"
     return doc.page_content
 
@@ -80,30 +80,43 @@ def retrieve_candidates(query: str) -> list[Document]:
     return reciprocal_rank_fusion([vector_docs, keyword_docs])[:k]
 
 
-@traceable(name="retrieve_with_strategy")
-def retrieve_with_strategy(question: str, strategy: str) -> list[Document]:
-    """Run the selected retrieval strategy and return its ranked documents."""
+@traceable(name="retrieve_with_strategy_and_queries")
+def retrieve_with_strategy_and_queries(
+    question: str,
+    strategy: str,
+) -> tuple[list[Document], list[str]]:
+    """Run the selected retrieval strategy and return (documents, sub_queries)."""
     if strategy == "direct":
-        return retrieve_candidates(question)
+        return retrieve_candidates(question), []
 
     if strategy == "hyde":
-        return retrieve_candidates(generate_hypothetical_document(question))
+        return retrieve_candidates(generate_hypothetical_document(question)), []
 
     if strategy == "step_back":
         broader_query = generate_step_back_query(question)
-        return unique_documents(
+        docs = unique_documents(
             [
                 retrieve_candidates(question),
                 retrieve_candidates(broader_query),
             ]
         )
+        return docs, []
 
     if strategy == "decomposition":
-        subquestions = generate_subquestions(question)
-        return unique_documents([retrieve_candidates(sq) for sq in subquestions])
+        subquestions = generate_subquestions(question) or [question]
+        docs = unique_documents([retrieve_candidates(sq) for sq in subquestions])
+        return docs, subquestions
 
     if strategy == "rag_fusion":
-        queries = generate_fusion_queries(question)
-        return reciprocal_rank_fusion([retrieve_candidates(q) for q in queries])
+        queries = generate_fusion_queries(question) or [question]
+        docs = reciprocal_rank_fusion([retrieve_candidates(q) for q in queries])
+        return docs, []
 
     raise ValueError(f"Unknown retrieval strategy: {strategy}")
+
+
+@traceable(name="retrieve_with_strategy")
+def retrieve_with_strategy(question: str, strategy: str) -> list[Document]:
+    """Run the selected retrieval strategy and return its ranked documents."""
+    docs, _ = retrieve_with_strategy_and_queries(question, strategy)
+    return docs
