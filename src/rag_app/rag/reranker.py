@@ -21,6 +21,7 @@ from rag_app.core.config import (
     RERANK_SCORE_THRESHOLD,
     RERANKER_MODEL,
     ROUTER_MODEL,
+    MIN_CHUNK_SCORE,
 )
 from rag_app.rag.prompts import compression_prompt, sufficiency_prompt
 from rag_app.schemas.rag import CompressedContext
@@ -28,6 +29,7 @@ from rag_app.schemas.rag import CompressedContext
 load_dotenv(ENV_FILE, override=True)
 
 GRAY_ZONE_THRESHOLD = float(getattr(cfg, "GRAY_ZONE_THRESHOLD", 0.35))
+MIN_CHUNK_SCORE = float(getattr(cfg, "MIN_CHUNK_SCORE", 0.15))
 
 REFUSAL_RE = re.compile(
     r"(i['’]m sorry|sorry|can['’]t\s+(?:help|assist|comply|fulfill|provide)|"
@@ -117,12 +119,10 @@ def select_flexible_top_k(
     base_k: int = FINAL_K,
     max_k: int = MAX_TOP_K,
     score_threshold: float = RERANK_SCORE_THRESHOLD,
+    min_chunk_score: float = MIN_CHUNK_SCORE,
+    min_keep_k: int = 2,
 ) -> list[Document]:
-    """
-    Select top-k reranked documents dynamically:
-    - If more than `base_k` chunks meet `score_threshold`, keep all of them up to `max_k`.
-    - Otherwise, fall back to the top `base_k` chunks.
-    """
+    """Select top-k reranked documents dynamically and prune low-score trailing noise."""
     if not scored_docs:
         return []
 
@@ -142,7 +142,14 @@ def select_flexible_top_k(
     )
 
     selected_count = min(max(high_score_count, base_k), max_k)
-    return ordered_docs[:selected_count]
+    candidates = ordered_docs[:selected_count]
+
+    filtered = [
+        doc
+        for doc in candidates
+        if float((doc.metadata or {}).get("relevance_score", 0.0)) >= min_chunk_score
+    ]
+    return filtered if len(filtered) >= min_keep_k else candidates[:min_keep_k]
 
 
 @traceable(name="compress_context")
