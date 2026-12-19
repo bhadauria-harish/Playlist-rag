@@ -16,7 +16,7 @@ import rag_app.core.config as cfg
 from rag_app.rag.deduplicator import remove_chunk_overlaps
 from rag_app.rag.generator import extract_sources, generate_answer
 from rag_app.rag.reranker import compress_context, rerank_documents
-from rag_app.rag.retriever import retrieve_with_strategy
+from rag_app.rag.retriever import retrieve_with_strategy, retrieve_with_strategy_and_queries
 from rag_app.rag.router import select_strategy
 
 
@@ -68,13 +68,17 @@ def retrieve_and_compress(
 
     # 2. Candidate Retrieval
     t0 = time.perf_counter()
-    candidates = retrieve_with_strategy(question, strategy)
+    candidates, sub_queries = retrieve_with_strategy_and_queries(question, strategy)
     timings_ms["retrieval"] = round((time.perf_counter() - t0) * 1000, 2)
 
     # 3. Reranking
     t0 = time.perf_counter()
     if toggles["RERANKING"]:
-        reranked_docs = rerank_documents(question, candidates)
+        reranked_docs = rerank_documents(
+            question,
+            candidates,
+            sub_queries=sub_queries,
+        )
     else:
         reranked_docs = candidates[: cfg.FINAL_K]
     timings_ms["rerank"] = round((time.perf_counter() - t0) * 1000, 2)
