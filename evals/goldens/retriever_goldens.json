@@ -88,5 +88,15 @@
     "input": "Which metrics are used to evaluate the retriever?",
     "expected_output": "The retriever is evaluated using recall and precision. Recall measures how many of the relevant documents the retriever managed to fetch, and precision measures how many of the fetched documents were actually relevant.",
     "source": "Session 9"
+  },
+  {
+    "id": "g016",
+    "input": "What is the main difference between offline evals and online evals?",
+    "expected_output": "Offline evals run before deployment on a fixed golden dataset that has an answer key, while online evals run continuously after deployment on live production traffic without a golden dataset or answer key. In short, offline evals check whether an application is working correctly before release, and online evals check whether it is running normally in production.",
+    "source": [
+      "Session 6"
+    ],
+    "expected_strategy": "rag_fusion",
+    "in_scope": true
   }
 ]
