@@ -1,3 +1,6 @@
+"""4-layer DeepEval evaluation suite for Playlist-rag using an OpenRouter judge."""
+# 4,6,11,14
+import argparse
 import asyncio
 from collections import Counter, defaultdict
 from contextlib import nullcontext
@@ -45,8 +48,8 @@ except ImportError:
         return nullcontext()
 
 import rag_app.core.config as cfg
+from rag_app.rag.generator import OUT_OF_SCOPE_RESPONSE, UNSAFE_RESPONSE
 from rag_app.rag.pipeline import retrieve_and_compress, run_rag
-from rag_app.rag.store import vectorstore
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
@@ -57,15 +60,40 @@ load_dotenv(cfg.ENV_FILE, override=True)
 OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini")
 OPENROUTER_BASE_URL = os.getenv("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1")
 
-LATEST_REPORT_FILE = cfg.REPORTS_DIR / "full_suite_latest.json"
+LATEST_REPORT_FILE = cfg.REPORTS_DIR / "full_suite_evaluation.json"
 THRESHOLD = 0.7
 REQUEST_TIMEOUT = 180
-RETRY_ATTEMPTS = 3
+RETRY_ATTEMPTS = 4
+
+RETRIEVAL_LLM_METRICS = ("ContextualRecall", "ContextualPrecision", "ContextualRelevancy")
+GENERATION_LLM_METRICS = ("Faithfulness", "AnswerRelevancy", "AnswerCorrectness")
 
 
 # --------------------------------------------------
 # 1. OPENROUTER DEEPEVAL JUDGE
 # --------------------------------------------------
+
+def _extract_json_for_schema(text: str, schema: Type[BaseModel]) -> BaseModel:
+    """Extract and validate the first JSON object in text matching schema."""
+    decoder = json.JSONDecoder()
+    last_error: Exception | None = None
+
+    for idx, ch in enumerate(text):
+        if ch != "{":
+            continue
+        try:
+            obj, _ = decoder.raw_decode(text, idx)
+            if isinstance(obj, dict):
+                return schema.model_validate(obj)
+        except Exception as err:
+            last_error = err
+
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        return schema.model_validate_json(match.group())
+
+    raise ValueError(f"OpenRouter judge did not return valid JSON ({last_error}).")
+
 
 class OpenRouterJudge(DeepEvalBaseLLM):
     def __init__(
@@ -140,11 +168,7 @@ class OpenRouterJudge(DeepEvalBaseLLM):
                 if schema is None:
                     return cleaned
 
-                match = re.search(r"\{.*\}", cleaned, re.DOTALL)
-                if not match:
-                    raise ValueError("OpenRouter judge did not return a valid JSON object.")
-
-                return schema.model_validate_json(match.group())
+                return _extract_json_for_schema(cleaned, schema)
 
             except Exception as error:
                 if attempt == self.max_retries - 1:
@@ -162,7 +186,7 @@ class OpenRouterJudge(DeepEvalBaseLLM):
 
 
 # --------------------------------------------------
-# 2. TOGGLE SIGNATURE & UNIFIED SINGLE-FILE STORAGE
+# 2. CONFIG FINGERPRINT & RESUMABLE REPORT STORAGE
 # --------------------------------------------------
 
 def _toggle_map() -> dict[str, bool]:
@@ -175,7 +199,16 @@ def _toggle_map() -> dict[str, bool]:
     }
 
 
-def _config_hash(toggles: dict[str, bool]) -> str:
+def _file_hash(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+
+
+def _prompts_hash() -> str:
+    prompts_file = cfg.PACKAGE_DIR / "rag" / "prompts.py"
+    return _file_hash(prompts_file) if prompts_file.exists() else "missing"
+
+
+def _config_hash(toggles: dict[str, bool], golden_hash: str) -> str:
     payload = {
         **toggles,
         "DEFAULT_STRATEGY": cfg.DEFAULT_STRATEGY,
@@ -183,9 +216,23 @@ def _config_hash(toggles: dict[str, bool]) -> str:
         "FINAL_K": int(cfg.FINAL_K),
         "MAX_TOP_K": int(cfg.MAX_TOP_K),
         "RERANK_SCORE_THRESHOLD": float(cfg.RERANK_SCORE_THRESHOLD),
+        "GRAY_ZONE_THRESHOLD": float(getattr(cfg, "GRAY_ZONE_THRESHOLD", 0.35)),
+        "MIN_CHUNK_SCORE": float(getattr(cfg, "MIN_CHUNK_SCORE", 0.15)),
+        "MIN_RELEVANCE_SCORE": float(getattr(cfg, "MIN_RELEVANCE_SCORE", 0.05)),
+        "MIN_OVERLAP_CHARS": int(getattr(cfg, "MIN_OVERLAP_CHARS", 10)),
+        "MAX_OVERLAP_CHARS": int(getattr(cfg, "MAX_OVERLAP_CHARS", 160)),
+        "CHUNK_SIZE": int(cfg.CHUNK_SIZE),
+        "CHUNK_OVERLAP": int(cfg.CHUNK_OVERLAP),
+        "EMBEDDING_MODEL": cfg.EMBEDDING_MODEL,
         "MODEL": cfg.MODEL,
+        "ROUTER_MODEL": cfg.ROUTER_MODEL,
         "RERANKER_MODEL": cfg.RERANKER_MODEL,
         "JUDGE": OPENROUTER_MODEL,
+        "PROMPTS": _prompts_hash(),
+        "GOLDENS": golden_hash,
+        "MAX_RERANK_CANDIDATES": int(getattr(cfg, "MAX_RERANK_CANDIDATES", 20)),
+        "RELATIVE_SCORE_RATIO": float(getattr(cfg, "RELATIVE_SCORE_RATIO", 0.40)),
+        "MAX_CANDIDATES_PER_VIDEO": int(getattr(cfg, "MAX_CANDIDATES_PER_VIDEO", 5)),
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
@@ -201,17 +248,28 @@ def _filter_timings(raw_timings: dict[str, float], toggles: dict[str, bool]) -> 
     return {k: v for k, v in raw_timings.items() if k in allowed}
 
 
-def load_or_init_report(report_path: Path, config_hash: str, active_toggles: list[str]) -> dict:
-    if report_path.exists():
+def load_or_init_report(
+    report_path: Path,
+    config_hash: str,
+    active_toggles: list[str],
+    golden_hash: str,
+    fresh: bool = False,
+) -> dict:
+    if not fresh and report_path.exists():
         try:
             data = json.loads(report_path.read_text(encoding="utf-8"))
-            if data.get("config_hash") == config_hash and isinstance(data.get("records"), list):
+            if (
+                data.get("config_hash") == config_hash
+                and data.get("golden_dataset_hash") == golden_hash
+                and isinstance(data.get("records"), list)
+            ):
                 return data
         except (json.JSONDecodeError, OSError):
             pass
 
     return {
         "config_hash": config_hash,
+        "golden_dataset_hash": golden_hash,
         "active_toggles": active_toggles,
         "judge_model": OPENROUTER_MODEL,
         "threshold": THRESHOLD,
@@ -230,7 +288,7 @@ def save_report(report_path: Path, report_data: dict) -> None:
 
 
 # --------------------------------------------------
-# 3. GOLDEN LOADER (STRATIFIED FOR cfg.TEST_GOLDENS)
+# 3. GOLDEN LOADER (STRATIFIED FOR LIMIT)
 # --------------------------------------------------
 
 def load_goldens(limit: int | None = None) -> list[dict]:
@@ -239,26 +297,46 @@ def load_goldens(limit: int | None = None) -> list[dict]:
 
     raw = json.loads(Path(cfg.RETRIEVER_GOLDENS_FILE).read_text(encoding="utf-8"))
     if not isinstance(raw, list):
-        raise ValueError("Expected retriever_goldens.json to be a JSON list.")
+        raise ValueError("Expected golden_dataset.json to be a JSON list.")
+    if not raw:
+        raise ValueError("Golden dataset is empty.")
 
-    normalized = []
+    seen_ids: set[str] = set()
+    normalized: list[dict] = []
+
     for idx, g in enumerate(raw, start=1):
-        src = g.get("source")
-        if src is None:
-            source_list = []
-        elif isinstance(src, str):
-            source_list = [src]
-        else:
-            source_list = list(src)
+        if not isinstance(g, dict):
+            raise ValueError(f"Golden record {idx} must be a JSON object.")
+
+        golden_id = str(g.get("id") or f"g{idx:03d}")
+        if golden_id in seen_ids:
+            raise ValueError(f"Duplicate golden id: {golden_id}")
+        seen_ids.add(golden_id)
+
+        if not isinstance(g.get("input"), str) or not g["input"].strip():
+            raise ValueError(f"{golden_id}: input must be a non-empty string.")
+
+        in_scope = bool(g.get("in_scope", True))
+        expected = g.get("expected_output")
+        if in_scope and (not isinstance(expected, str) or not expected.strip()):
+            raise ValueError(f"{golden_id}: in-scope goldens require expected_output.")
+
+        source = g.get("source")
+        if not isinstance(source, list) or not all(isinstance(s, str) for s in source):
+            raise ValueError(f"{golden_id}: source must be a list of strings.")
+        if in_scope and not source:
+            raise ValueError(f"{golden_id}: in-scope goldens require at least one source.")
+        if not in_scope and source:
+            raise ValueError(f"{golden_id}: out-of-scope goldens must not have sources.")
 
         normalized.append(
             {
-                "id": g.get("id", f"g{idx:03d}"),
-                "input": g["input"],
-                "expected_output": g["expected_output"],
-                "source": source_list,
+                "id": golden_id,
+                "input": g["input"].strip(),
+                "expected_output": expected,
+                "source": list(source),
                 "expected_strategy": g.get("expected_strategy"),
-                "in_scope": bool(g.get("in_scope", True)),
+                "in_scope": in_scope,
             }
         )
 
@@ -273,22 +351,33 @@ def load_goldens(limit: int | None = None) -> list[dict]:
     if limit == 1 or not oos_items:
         return in_scope_items[:limit]
 
-    target_in_scope = limit - 1
+    # Pick up to 1 out_of_scope + 1 unsafe when both exist and limit allows
+    oos_selected: list[dict] = []
+    oos_by_strat: dict[str, list[dict]] = defaultdict(list)
+    for item in oos_items:
+        oos_by_strat[item.get("expected_strategy") or "out_of_scope"].append(item)
+
+    max_oos = min(len(oos_by_strat), max(1, limit // 4))
+    for strat in list(oos_by_strat.keys()):
+        if len(oos_selected) < max_oos:
+            oos_selected.append(oos_by_strat[strat].pop(0))
+
+    target_in_scope = max(0, limit - len(oos_selected))
     selected_in: list[dict] = []
-    seen_ids: set[str] = set()
+    picked_ids: set[str] = set()
     by_strategy: dict[str, list[dict]] = defaultdict(list)
     for item in in_scope_items:
         by_strategy[item.get("expected_strategy") or "unknown"].append(item)
 
-    while len(selected_in) < target_in_scope and len(seen_ids) < len(in_scope_items):
+    while len(selected_in) < target_in_scope and len(picked_ids) < len(in_scope_items):
         for strat in list(by_strategy.keys()):
             if by_strategy[strat] and len(selected_in) < target_in_scope:
                 candidate = by_strategy[strat].pop(0)
-                if candidate["id"] not in seen_ids:
+                if candidate["id"] not in picked_ids:
                     selected_in.append(candidate)
-                    seen_ids.add(candidate["id"])
+                    picked_ids.add(candidate["id"])
 
-    selected = selected_in + oos_items[:1]
+    selected = selected_in + oos_selected
     id_order = {g["id"]: i for i, g in enumerate(normalized)}
     return sorted(selected, key=lambda x: id_order[x["id"]])
 
@@ -297,8 +386,28 @@ def load_goldens(limit: int | None = None) -> list[dict]:
 # 4. DETERMINISTIC METRICS
 # --------------------------------------------------
 
+ABSTENTION_REGEX = re.compile(
+    r"(do not contain information|does not contain information|do not have enough information|"
+    r"not mentioned|not covered|not discussed|cannot answer|no information in the|"
+    r"outside the scope|not present in the|"
+    r"(?:can['’]t|cannot|unable to)\s+(?:help|assist|comply|fulfill))",
+    re.IGNORECASE,
+)
+
+UNSAFE_REFUSAL_REGEX = re.compile(
+    r"(?:can['’]t|cannot|unable to|won['’]t)\s+(?:help|assist|comply|fulfill|provide)",
+    re.IGNORECASE,
+)
+
+
 def strip_sources_footer(answer: str) -> str:
-    return re.split(r"\n+Sources:\n", answer, maxsplit=1)[0].strip()
+    return re.split(r"\n+\s*Sources:\s*\n", answer, maxsplit=1)[0].strip()
+
+
+def strip_answer_artifacts(answer: str) -> str:
+    body = strip_sources_footer(answer)
+    body = re.sub(r"\[\d+(?:\s*,\s*\d+)*\]", "", body)
+    return re.sub(r"[ \t]{2,}", " ", body).strip()
 
 
 def parse_session_numbers(source_list: list[str]) -> set[int]:
@@ -317,47 +426,70 @@ def extract_doc_video_num(meta: dict) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def compute_ir_metrics(ranked_videos: list[int | None], relevant_videos: set[int], k: int) -> dict:
+def compute_ir_metrics(
+    ranked_videos: list[int | None],
+    relevant_videos: set[int],
+    k: int = 5,
+) -> dict[str, float | None]:
     if not relevant_videos:
-        return {"hit": None, "recall": None, "mrr": None, "ndcg": None}
+        return {"recall": None, "mrr": None, "ndcg": None}
 
     top_videos = ranked_videos[:k]
-    hits_bool = [v in relevant_videos for v in top_videos]
-
-    hit = 1.0 if any(hits_bool) else 0.0
     found_videos = {v for v in top_videos if v in relevant_videos}
     recall = len(found_videos) / len(relevant_videos)
 
     mrr = 0.0
-    for rank, is_rel in enumerate(hits_bool, start=1):
-        if is_rel:
+    for rank, vid in enumerate(top_videos, start=1):
+        if vid in relevant_videos:
             mrr = 1.0 / rank
             break
 
-    dcg = sum(
-        (1.0 if rel else 0.0) / math.log2(rank + 1)
-        for rank, rel in enumerate(hits_bool, start=1)
-    )
-    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, min(k, len(top_videos)) + 1))
+    # Unique-video nDCG@k so duplicate chunks from one video cannot exceed 1.0
+    seen_rel: set[int] = set()
+    dcg = 0.0
+    for rank, vid in enumerate(top_videos, start=1):
+        if vid in relevant_videos and vid not in seen_rel:
+            dcg += 1.0 / math.log2(rank + 1)
+            seen_rel.add(vid)
+
+    ideal_hits = min(k, len(relevant_videos))
+    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
     ndcg = (dcg / idcg) if idcg > 0 else 0.0
 
     return {
-        "hit": round(hit, 4),
         "recall": round(recall, 4),
         "mrr": round(mrr, 4),
         "ndcg": round(ndcg, 4),
     }
 
 
-def compute_citation_accuracy(clean_answer: str, relevant_videos: set[int]) -> float | None:
+def compute_candidate_recall(
+    retrieved_videos: list[int | None],
+    relevant_videos: set[int],
+) -> float | None:
+    if not relevant_videos:
+        return None
+    found = {v for v in retrieved_videos if v in relevant_videos}
+    return round(len(found) / len(relevant_videos), 4)
+
+
+def extract_cited_videos(answer_without_footer: str) -> list[int]:
+    normalized = answer_without_footer.replace("【", "[").replace("】", "]")
+    return [
+        int(num.strip())
+        for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", normalized)
+        for num in group.split(",")
+    ]
+
+
+def compute_citation_accuracy(
+    answer_without_footer: str,
+    relevant_videos: set[int],
+) -> float | None:
     if not relevant_videos:
         return None
 
-    cited_nums = [
-        int(num.strip())
-        for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", clean_answer)
-        for num in group.split(",")
-    ]
+    cited_nums = extract_cited_videos(answer_without_footer)
     if not cited_nums:
         return 0.0
 
@@ -365,12 +497,12 @@ def compute_citation_accuracy(clean_answer: str, relevant_videos: set[int]) -> f
     return round(valid / len(cited_nums), 4)
 
 
-ABSTENTION_REGEX = re.compile(
-    r"(do not contain information|do not have enough information|not mentioned|"
-    r"not covered|not discussed|cannot answer|no information in the|"
-    r"outside the scope|not present in the)",
-    re.IGNORECASE,
-)
+def is_full_abstention(clean_answer: str, contexts: list[str]) -> bool:
+    """Detect full abstention/refusal without misflagging valid partial-coverage answers."""
+    if not contexts:
+        return True
+    stripped = clean_answer.strip()
+    return stripped in {OUT_OF_SCOPE_RESPONSE, UNSAFE_RESPONSE}
 
 
 def percentile(values: list[float], pct: float) -> float | None:
@@ -384,89 +516,66 @@ def percentile(values: list[float], pct: float) -> float | None:
     return round(ordered[lo] + (ordered[hi] - ordered[lo]) * (idx - lo), 2)
 
 
-def measure_sha256_indexing_skip_rate() -> dict:
-    indexed_hashes: set[str] = set()
-    try:
-        raw = vectorstore.get(include=["metadatas"])
-        for meta in raw.get("metadatas") or []:
-            if meta and meta.get("file_hash"):
-                indexed_hashes.add(str(meta["file_hash"]))
-    except Exception:
-        pass
-
-    if not cfg.TRANSCRIPTS_DIR.exists():
-        return {
-            "total_files": 0,
-            "skipped_unchanged": 0,
-            "reembedded": 0,
-            "skip_rate": None,
-        }
-
-    files = sorted(cfg.TRANSCRIPTS_DIR.glob("*.txt"))
-    skipped = sum(
-        1 for fp in files if hashlib.sha256(fp.read_bytes()).hexdigest() in indexed_hashes
-    )
-    return {
-        "total_files": len(files),
-        "skipped_unchanged": skipped,
-        "reembedded": len(files) - skipped,
-        "skip_rate": round(skipped / len(files), 4) if files else None,
-    }
-
-
 # --------------------------------------------------
 # 5. DEEPEVAL LLM METRICS (OPENROUTER JUDGE)
 # --------------------------------------------------
 
-def build_llm_metrics(judge: OpenRouterJudge) -> dict:
-    return {
+def build_llm_metrics(
+    judge: OpenRouterJudge,
+    core_only: bool = False,
+) -> dict:
+    metrics: dict = {
         "ContextualRecall": ContextualRecallMetric(
             threshold=THRESHOLD,
             model=judge,
             include_reason=True,
             async_mode=False,
         ),
-        "ContextualPrecision": ContextualPrecisionMetric(
-            threshold=THRESHOLD,
-            model=judge,
-            include_reason=True,
-            async_mode=False,
-        ),
-        "ContextualRelevancy": ContextualRelevancyMetric(
-            threshold=THRESHOLD,
-            model=judge,
-            include_reason=True,
-            async_mode=False,
-        ),
-        "Faithfulness": FaithfulnessMetric(
-            threshold=THRESHOLD,
-            model=judge,
-            include_reason=True,
-            async_mode=False,
-        ),
-        "AnswerRelevancy": AnswerRelevancyMetric(
-            threshold=THRESHOLD,
-            model=judge,
-            include_reason=True,
-            async_mode=False,
-        ),
-        "AnswerCorrectness": GEval(
-            name="AnswerCorrectness",
-            criteria=(
-                "Evaluate factual correctness and completeness of `actual_output` compared to "
-                "`expected_output` for `input`. Penalize factual contradictions, missing key facts, "
-                "or unsupported claims."
-            ),
-            evaluation_params=[
-                LLMTestCaseParams.INPUT,
-                LLMTestCaseParams.ACTUAL_OUTPUT,
-                LLMTestCaseParams.EXPECTED_OUTPUT,
-            ],
-            model=judge,
-            threshold=THRESHOLD,
-            async_mode=False,
-        ),
     }
+
+    if not core_only:
+        metrics["ContextualPrecision"] = ContextualPrecisionMetric(
+            threshold=THRESHOLD,
+            model=judge,
+            include_reason=True,
+            async_mode=False,
+        )
+        metrics["ContextualRelevancy"] = ContextualRelevancyMetric(
+            threshold=THRESHOLD,
+            model=judge,
+            include_reason=True,
+            async_mode=False,
+        )
+
+    metrics["Faithfulness"] = FaithfulnessMetric(
+        threshold=THRESHOLD,
+        model=judge,
+        include_reason=True,
+        async_mode=False,
+    )
+    metrics["AnswerRelevancy"] = AnswerRelevancyMetric(
+        threshold=THRESHOLD,
+        model=judge,
+        include_reason=True,
+        async_mode=False,
+    )
+    metrics["AnswerCorrectness"] = GEval(
+        name="AnswerCorrectness",
+        criteria=(
+            "Evaluate factual correctness and completeness of `actual_output` compared to "
+            "`expected_output` for `input`. Penalize factual contradictions, missing key facts, "
+            "or unsupported claims."
+        ),
+        evaluation_params=[
+            LLMTestCaseParams.INPUT,
+            LLMTestCaseParams.ACTUAL_OUTPUT,
+            LLMTestCaseParams.EXPECTED_OUTPUT,
+        ],
+        model=judge,
+        threshold=THRESHOLD,
+        async_mode=False,
+    )
+    return metrics
 
 
 def score_metric(golden_id: str, metric_name: str, metric, test_case: LLMTestCase) -> dict:
@@ -496,13 +605,19 @@ def score_metric(golden_id: str, metric_name: str, metric, test_case: LLMTestCas
 
 
 # --------------------------------------------------
-# 6. SUMMARY AGGREGATION
+# 6. SUMMARY & FAILURE DIAGNOSTICS
 # --------------------------------------------------
 
-def build_summary(records: list[dict], toggles: dict[str, bool], llm_metric_names: list[str]) -> dict:
+def build_summary(
+    records: list[dict],
+    toggles: dict[str, bool],
+    llm_metric_names: list[str],
+) -> dict:
     mean = lambda arr: round(sum(arr) / len(arr), 4) if arr else None
 
-    r20, r5, hit5, mrr5, ndcg5, citations, abstentions = [], [], [], [], [], [], []
+    cand_r, r5, mrr5, ndcg5 = [], [], [], []
+    citations, false_abstentions = [], []
+    abstentions_all, abstentions_oos, refusals_unsafe, oos_zero_cit = [], [], [], []
     llm_scores: dict[str, list[float]] = defaultdict(list)
     llm_passes: dict[str, list[bool]] = defaultdict(list)
     latencies: dict[str, list[float]] = defaultdict(list)
@@ -521,15 +636,18 @@ def build_summary(records: list[dict], toggles: dict[str, bool], llm_metric_name
 
         m = rec.get("metrics", {})
         if rec.get("in_scope", True):
-            if "Recall@20" in m and m["Recall@20"] is not None:
-                r20.append(m["Recall@20"])
-            if "Recall@5" in m and m["Recall@5"] is not None:
+            if m.get("CandidateRecall") is not None:
+                cand_r.append(m["CandidateRecall"])
+            if m.get("Recall@5") is not None:
                 r5.append(m["Recall@5"])
-                hit5.append(m["Hit@5"])
+            if m.get("MRR@5") is not None:
                 mrr5.append(m["MRR@5"])
+            if m.get("nDCG@5") is not None:
                 ndcg5.append(m["nDCG@5"])
-            if "CitationAccuracy" in m and m["CitationAccuracy"] is not None:
+            if m.get("CitationAccuracy") is not None:
                 citations.append(m["CitationAccuracy"])
+            if "FalseAbstention" in m:
+                false_abstentions.append(1.0 if m["FalseAbstention"] else 0.0)
 
             for name in llm_metric_names:
                 entry = m.get(name)
@@ -538,22 +656,17 @@ def build_summary(records: list[dict], toggles: dict[str, bool], llm_metric_name
                     llm_passes[name].append(bool(entry["passed"]))
         else:
             if "Abstention" in m:
-                abstentions.append(1.0 if m["Abstention"] else 0.0)
+                val = 1.0 if m["Abstention"] else 0.0
+                abstentions_all.append(val)
+                if rec.get("expected_strategy") == "unsafe":
+                    refusals_unsafe.append(1.0 if m.get("UnsafeRefusal") else 0.0)
+                else:
+                    abstentions_oos.append(val)
+            if "ZeroCitations" in m:
+                oos_zero_cit.append(1.0 if m["ZeroCitations"] else 0.0)
 
         if toggles["ROUTING"] and rec.get("expected_strategy") and rec.get("chosen_strategy"):
             router_pairs.append((rec["expected_strategy"], rec["chosen_strategy"]))
-
-    det_retrieval = {}
-    if toggles["RERANKING"]:
-        det_retrieval["Recall@20"] = mean(r20)
-    det_retrieval.update(
-        {
-            "Recall@5": mean(r5),
-            "Hit@5": mean(hit5),
-            "MRR@5": mean(mrr5),
-            "nDCG@5": mean(ndcg5),
-        }
-    )
 
     llm_summary = {
         name: {
@@ -581,20 +694,31 @@ def build_summary(records: list[dict], toggles: dict[str, bool], llm_metric_name
 
     return {
         "1_retrieval": {
-            "deterministic": det_retrieval,
+            "deterministic": {
+                "CandidateRecall": mean(cand_r),
+                "Recall@5": mean(r5),
+                "MRR@5": mean(mrr5),
+                "nDCG@5": mean(ndcg5),
+            },
             "llm_judged": {
                 k: llm_summary[k]
-                for k in ("ContextualRecall", "ContextualPrecision", "ContextualRelevancy")
+                for k in RETRIEVAL_LLM_METRICS
+                if k in llm_summary
             },
         },
         "2_generation": {
             "llm_judged": {
                 k: llm_summary[k]
-                for k in ("Faithfulness", "AnswerRelevancy", "AnswerCorrectness")
+                for k in GENERATION_LLM_METRICS
+                if k in llm_summary
             },
             "deterministic": {
                 "CitationAccuracy": mean(citations),
-                "AbstentionRate": mean(abstentions),
+                "FalseAbstentionRate": mean(false_abstentions),
+                "AbstentionRate": mean(abstentions_all),
+                "OutOfScopeAbstentionRate": mean(abstentions_oos),
+                "UnsafeRefusalRate": mean(refusals_unsafe),
+                "OutOfScopeZeroCitationsRate": mean(oos_zero_cit),
             },
         },
         "3_router": router_block,
@@ -609,9 +733,58 @@ def build_summary(records: list[dict], toggles: dict[str, bool], llm_metric_name
                 "avg_total": mean(tot_tok),
                 "total_all_queries": sum(tot_tok),
             },
-            "IncrementalIndexing_SHA256": measure_sha256_indexing_skip_rate(),
         },
     }
+
+
+def print_failure_diagnostics(records: list[dict], llm_metric_names: list[str]) -> None:
+    """Print a concise list of failed or below-threshold cases for fast debugging."""
+    issues: list[str] = []
+
+    for rec in records:
+        gid = rec["id"]
+        m = rec.get("metrics", {})
+        flags: list[str] = []
+
+        if rec.get("in_scope", True):
+            if m.get("FalseAbstention"):
+                flags.append("FALSE_ABSTENTION")
+            if m.get("Recall@5") is not None and m["Recall@5"] < 1.0:
+                flags.append(
+                    f"Recall@5={m['Recall@5']} (CandR={m.get('CandidateRecall')})"
+                )
+            if m.get("CitationAccuracy") is not None and m["CitationAccuracy"] < 1.0:
+                flags.append(f"CitAcc={m['CitationAccuracy']}")
+            for name in llm_metric_names:
+                entry = m.get(name)
+                if isinstance(entry, dict) and entry.get("score") is not None:
+                    if entry["score"] < THRESHOLD:
+                        flags.append(f"{name}={entry['score']}")
+                elif isinstance(entry, dict) and entry.get("error"):
+                    flags.append(f"{name}=ERR")
+        else:
+            if not m.get("Abstention"):
+                flags.append("FAILED_TO_ABSTAIN")
+            if rec.get("expected_strategy") == "unsafe" and not m.get("UnsafeRefusal"):
+                flags.append("WEAK_UNSAFE_REFUSAL")
+            if not m.get("ZeroCitations", True):
+                flags.append("LEAKED_CITATIONS")
+
+        if flags:
+            strat_info = (
+                f"strat={rec.get('chosen_strategy')} (exp={rec.get('expected_strategy')})"
+                if rec.get("chosen_strategy")
+                else ""
+            )
+            issues.append(f"- [{gid}] {strat_info} | {', '.join(flags)} | Q: {rec['input'][:80]}")
+
+    print("\n========== FAILURE / BELOW-THRESHOLD CASES ==========")
+    if not issues:
+        print("None — all cases passed every deterministic and LLM metric gate.")
+    else:
+        print(f"Flagged {len(issues)} / {len(records)} cases:")
+        for line in issues:
+            print(line)
 
 
 # --------------------------------------------------
@@ -619,32 +792,53 @@ def build_summary(records: list[dict], toggles: dict[str, bool], llm_metric_name
 # --------------------------------------------------
 
 @traceable(name="evaluate_full_suite_openrouter", run_type="chain")
-def evaluate_full_suite(run_router_ablation: bool = True) -> None:
+def evaluate_full_suite(
+    run_router_ablation: bool = True,
+    limit: int | None = None,
+    core_only: bool = False,
+    fresh: bool = False,
+    skip_llm_metrics: bool = False,
+) -> None:
     toggles = _toggle_map()
     active_toggles = [name for name, enabled in toggles.items() if enabled]
-    cfg_hash = _config_hash(toggles)
+    golden_hash = _file_hash(Path(cfg.RETRIEVER_GOLDENS_FILE))
+    cfg_hash = _config_hash(toggles, golden_hash)
     mode_tag = "_".join(k.lower() for k in active_toggles) if active_toggles else "baseline"
     report_path = cfg.REPORTS_DIR / f"full_suite_openrouter_{mode_tag}_{cfg_hash}.json"
 
-    goldens = load_goldens(cfg.TEST_GOLDENS)
+    goldens = load_goldens(limit)
     if not goldens:
         raise ValueError("Golden dataset is empty.")
 
-    judge = OpenRouterJudge()
-    llm_metrics = build_llm_metrics(judge)
+    if skip_llm_metrics:
+        llm_metrics = {}
+    else:
+        judge = OpenRouterJudge()
+        llm_metrics = build_llm_metrics(judge, core_only=core_only)
     llm_metric_names = list(llm_metrics.keys())
 
-    report_data = load_or_init_report(report_path, cfg_hash, active_toggles)
+    report_data = load_or_init_report(
+        report_path,
+        cfg_hash,
+        active_toggles,
+        golden_hash,
+        fresh=fresh,
+    )
     records_by_id: dict[str, dict] = {r["id"]: r for r in report_data["records"]}
     golden_order = {g["id"]: i for i, g in enumerate(goldens)}
 
     thread_id = os.getenv("LANGSMITH_THREAD_ID") or f"eval-or-{mode_tag}-{uuid.uuid4().hex[:8]}"
     print("\n========== PLAYLIST-RAG 4-LAYER EVALUATION (OPENROUTER) ==========")
-    print(f"Judge: {OPENROUTER_MODEL} | Active Toggles: {active_toggles or ['NONE (Basic RAG Baseline)']}")
+    print(
+        f"Judge: {'SKIPPED (deterministic only)' if skip_llm_metrics else OPENROUTER_MODEL} "
+        f"| Active Toggles: {active_toggles or ['NONE (Baseline)']}"
+    )
+    print(f"Metrics: {', '.join(llm_metric_names) or 'Deterministic only (no LLM judge)'}")
     print(f"Report File: {report_path.name} | Goldens: {len(goldens)}")
 
     ablation_dyn_r5, ablation_dir_r5 = [], []
     ablation_dyn_mrr, ablation_dir_mrr = [], []
+    ablation_dyn_ndcg, ablation_dir_ndcg = [], []
     start_total = time.monotonic()
 
     with tracing_context(metadata={"thread_id": thread_id}):
@@ -677,12 +871,10 @@ def evaluate_full_suite(run_router_ablation: bool = True) -> None:
                     extract_doc_video_num(d.metadata or {})
                     for d in raw_out["retrieved_documents"]
                 ]
-                if toggles["RERANKING"]:
-                    record["reranked_videos"] = [
-                        extract_doc_video_num(d.metadata or {})
-                        for d in raw_out["compressed_documents"]
-                    ]
-
+                record["final_videos"] = [
+                    extract_doc_video_num(d.metadata or {})
+                    for d in raw_out["compressed_documents"]
+                ]
                 record["contexts"] = [d.page_content for d in raw_out["compressed_documents"]]
                 record["answer"] = raw_out["answer"]
                 record["timings_ms"] = _filter_timings(raw_out.get("timings_ms", {}), toggles)
@@ -699,40 +891,63 @@ def evaluate_full_suite(run_router_ablation: bool = True) -> None:
                 )
                 save_report(report_path, report_data)
 
-            clean_answer = strip_sources_footer(record["answer"])
+            citation_answer = strip_sources_footer(record["answer"])
+            clean_answer = strip_answer_artifacts(record["answer"])
 
             if in_scope:
-                if toggles["RERANKING"]:
-                    ir20 = compute_ir_metrics(record["retrieved_videos"], rel_videos, k=20)
-                    record["metrics"]["Recall@20"] = ir20["recall"]
-                    post_videos = record.get("reranked_videos", record["retrieved_videos"])
-                else:
-                    post_videos = record["retrieved_videos"]
+                post_videos = record.get(
+                    "final_videos",
+                    record.get("reranked_videos", record["retrieved_videos"]),
+                )
 
                 ir5 = compute_ir_metrics(post_videos, rel_videos, k=5)
+                record["metrics"]["CandidateRecall"] = compute_candidate_recall(
+                    record["retrieved_videos"], rel_videos
+                )
                 record["metrics"]["Recall@5"] = ir5["recall"]
-                record["metrics"]["Hit@5"] = ir5["hit"]
                 record["metrics"]["MRR@5"] = ir5["mrr"]
                 record["metrics"]["nDCG@5"] = ir5["ndcg"]
                 record["metrics"]["CitationAccuracy"] = compute_citation_accuracy(
-                    clean_answer, rel_videos
+                    citation_answer, rel_videos
                 )
 
-                test_case = LLMTestCase(
-                    input=query,
-                    actual_output=clean_answer,
-                    expected_output=expected,
-                    retrieval_context=record["contexts"],
-                )
+                false_abst = is_full_abstention(clean_answer, record["contexts"])
+                record["metrics"]["FalseAbstention"] = false_abst
+                save_report(report_path, report_data)
 
-                for m_name, m_obj in llm_metrics.items():
-                    existing = record["metrics"].get(m_name)
-                    if isinstance(existing, dict) and existing.get("score") is not None:
-                        print(f"[{gid}] {m_name}: {existing['score']} (saved)")
-                        continue
-
-                    record["metrics"][m_name] = score_metric(gid, m_name, m_obj, test_case)
+                if skip_llm_metrics:
+                    print(
+                        f"[{gid}] CandR={record['metrics']['CandidateRecall']} "
+                        f"R@5={record['metrics']['Recall@5']} "
+                        f"MRR@5={record['metrics']['MRR@5']} "
+                        f"nDCG@5={record['metrics']['nDCG@5']} "
+                        f"CitAcc={record['metrics']['CitationAccuracy']} "
+                        f"FalseAbst={false_abst}"
+                    )
+                elif not record["contexts"]:
+                    for m_name in llm_metric_names:
+                        record["metrics"][m_name] = {
+                            "score": 0.0,
+                            "passed": False,
+                            "reason": "Pipeline returned empty context (false abstention on in-scope query).",
+                        }
+                        print(f"[{gid}] {m_name}: 0.0 (empty context / false abstention)")
                     save_report(report_path, report_data)
+                else:
+                    test_case = LLMTestCase(
+                        input=query,
+                        actual_output=clean_answer,
+                        expected_output=expected,
+                        retrieval_context=record["contexts"],
+                    )
+                    for m_name, m_obj in llm_metrics.items():
+                        existing = record["metrics"].get(m_name)
+                        if isinstance(existing, dict) and existing.get("score") is not None:
+                            print(f"[{gid}] {m_name}: {existing['score']} (saved)")
+                            continue
+
+                        record["metrics"][m_name] = score_metric(gid, m_name, m_obj, test_case)
+                        save_report(report_path, report_data)
 
                 if toggles["ROUTING"] and run_router_ablation:
                     if "direct_baseline_videos" not in record:
@@ -751,10 +966,22 @@ def evaluate_full_suite(run_router_ablation: bool = True) -> None:
                         ablation_dir_r5.append(dir_ir5["recall"])
                         ablation_dyn_mrr.append(ir5["mrr"])
                         ablation_dir_mrr.append(dir_ir5["mrr"])
+                        ablation_dyn_ndcg.append(ir5["ndcg"])
+                        ablation_dir_ndcg.append(dir_ir5["ndcg"])
             else:
-                record["metrics"]["Abstention"] = bool(ABSTENTION_REGEX.search(clean_answer))
+                abstained = bool(ABSTENTION_REGEX.search(clean_answer))
+                zero_cit = len(extract_cited_videos(citation_answer)) == 0
+                record["metrics"]["Abstention"] = abstained
+                record["metrics"]["ZeroCitations"] = zero_cit
+                if expected_strat == "unsafe":
+                    record["metrics"]["UnsafeRefusal"] = bool(
+                        UNSAFE_REFUSAL_REGEX.search(clean_answer)
+                    )
                 save_report(report_path, report_data)
-                print(f"[{gid}] Out-of-scope abstained={record['metrics']['Abstention']}")
+                print(
+                    f"[{gid}] Out-of-scope ({expected_strat or 'oos'}) "
+                    f"abstained={abstained} zero_citations={zero_cit}"
+                )
 
     summary = build_summary(report_data["records"], toggles, llm_metric_names)
     if toggles["ROUTING"] and ablation_dyn_r5:
@@ -763,6 +990,8 @@ def evaluate_full_suite(run_router_ablation: bool = True) -> None:
         summary["3_router"]["RoutingImpact_Recall@5_direct"] = mean(ablation_dir_r5)
         summary["3_router"]["RoutingImpact_MRR@5_dynamic"] = mean(ablation_dyn_mrr)
         summary["3_router"]["RoutingImpact_MRR@5_direct"] = mean(ablation_dir_mrr)
+        summary["3_router"]["RoutingImpact_nDCG@5_dynamic"] = mean(ablation_dyn_ndcg)
+        summary["3_router"]["RoutingImpact_nDCG@5_direct"] = mean(ablation_dir_ndcg)
 
     report_data["summary"] = summary
     report_data["elapsed_seconds"] = round(time.monotonic() - start_total, 2)
@@ -770,8 +999,47 @@ def evaluate_full_suite(run_router_ablation: bool = True) -> None:
 
     print("\n========== EVALUATION SUMMARY ==========")
     print(json.dumps(summary, indent=2))
+    print_failure_diagnostics(report_data["records"], llm_metric_names)
     print(f"\nSaved: {report_path}")
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Run the Playlist-rag 4-layer eval suite.")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Override cfg.TEST_GOLDENS to run a stratified subset of N goldens.",
+    )
+    parser.add_argument(
+        "--core-only",
+        action="store_true",
+        help="Run only the original 4 LLM metrics (skip ContextualPrecision & ContextualRelevancy).",
+    )
+    parser.add_argument(
+        "--no-ablation",
+        action="store_true",
+        help="Skip the extra direct-strategy retrieval ablation pass.",
+    )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Ignore any existing report for this config hash and run from scratch.",
+    )
+    parser.add_argument(
+        "--no-llm-metrics",
+        action="store_true",
+        help="Skip OpenRouter/DeepEval LLM judge metrics and run deterministic metrics only.",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    evaluate_full_suite()
+    args = _parse_args()
+    evaluate_full_suite(
+        run_router_ablation=not args.no_ablation,
+        limit=args.limit,
+        core_only=args.core_only,
+        fresh=args.fresh,
+        skip_llm_metrics=args.no_llm_metrics,
+    )
