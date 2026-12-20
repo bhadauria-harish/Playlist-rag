@@ -31,6 +31,68 @@ def unique_documents(document_lists: list[list[Document]]) -> list[Document]:
             unique.setdefault(document_key(doc), doc)
     return list(unique.values())
 
+def interleave_unique_documents(
+    document_lists: list[list[Document]],
+    limit: int | None = None,
+) -> list[Document]:
+    """Deduplicate round-robin across ranked lists so every sub-query keeps top slots."""
+    unique: dict[str, Document] = {}
+    max_len = max((len(docs) for docs in document_lists), default=0)
+
+    for rank_idx in range(max_len):
+        for docs in document_lists:
+            if rank_idx >= len(docs):
+                continue
+            doc = docs[rank_idx]
+            unique.setdefault(document_key(doc), doc)
+            if limit is not None and len(unique) >= limit:
+                return list(unique.values())
+
+    return list(unique.values())
+
+
+def _video_group_key(doc: Document) -> object | None:
+    """Return a stable video identifier for candidate diversity capping."""
+    meta = doc.metadata or {}
+    if meta.get("video_number") is not None:
+        return meta["video_number"]
+    return meta.get("source_file")
+
+
+def cap_candidates_per_video(
+    docs: list[Document],
+    max_per_video: int,
+    limit: int,
+) -> list[Document]:
+    """Keep up to max_per_video chunks per video first, then backfill up to limit."""
+    if not docs or limit <= 0:
+        return []
+    if max_per_video <= 0:
+        return docs[:limit]
+
+    picked: list[Document] = []
+    picked_indices: set[int] = set()
+    video_counts: dict[object, int] = {}
+
+    for idx, doc in enumerate(docs):
+        if len(picked) >= limit:
+            return picked
+        vkey = _video_group_key(doc)
+        if vkey is not None and video_counts.get(vkey, 0) >= max_per_video:
+            continue
+        picked.append(doc)
+        picked_indices.add(idx)
+        if vkey is not None:
+            video_counts[vkey] = video_counts.get(vkey, 0) + 1
+
+    if len(picked) < limit:
+        for idx, doc in enumerate(docs):
+            if len(picked) >= limit:
+                break
+            if idx not in picked_indices:
+                picked.append(doc)
+
+    return picked
 
 def reciprocal_rank_fusion(
     document_lists: list[list[Document]],
@@ -73,11 +135,13 @@ def bm25_search(query: str, k: int | None = None) -> list[Document]:
 def retrieve_candidates(query: str) -> list[Document]:
     """Retrieve candidates, optionally fusing vector and keyword results."""
     k = int(cfg.CANDIDATE_K if cfg.RERANKING else cfg.FINAL_K)
+    max_per_video = int(getattr(cfg, "MAX_CANDIDATES_PER_VIDEO", 5))
     vector_docs = vectorstore.similarity_search(query, k=k)
     if not cfg.HYBRID_SEARCH:
-        return vector_docs
+        return cap_candidates_per_video(vector_docs, max_per_video, k)
     keyword_docs = bm25_search(query, k=k)
-    return reciprocal_rank_fusion([vector_docs, keyword_docs])[:k]
+    fused = reciprocal_rank_fusion([vector_docs, keyword_docs])
+    return cap_candidates_per_video(fused, max_per_video, k)
 
 
 @traceable(name="retrieve_with_strategy_and_queries")
@@ -86,31 +150,46 @@ def retrieve_with_strategy_and_queries(
     strategy: str,
 ) -> tuple[list[Document], list[str]]:
     """Run the selected retrieval strategy and return (documents, sub_queries)."""
+    max_candidates = int(getattr(cfg, "MAX_RERANK_CANDIDATES", 28))
+    max_per_video = int(getattr(cfg, "MAX_CANDIDATES_PER_VIDEO", 5))
+
     if strategy == "direct":
-        return retrieve_candidates(question), []
+        return retrieve_candidates(question)[:max_candidates], []
 
     if strategy == "hyde":
-        return retrieve_candidates(generate_hypothetical_document(question)), []
+        raw_docs = retrieve_candidates(question)
+        hyde_doc = generate_hypothetical_document(question)
+        if hyde_doc.strip().lower() == question.strip().lower():
+            return raw_docs[:max_candidates], []
+        docs = reciprocal_rank_fusion([raw_docs, retrieve_candidates(hyde_doc)])
+        return cap_candidates_per_video(docs, max_per_video, max_candidates), []
 
     if strategy == "step_back":
         broader_query = generate_step_back_query(question)
-        docs = unique_documents(
-            [
-                retrieve_candidates(question),
-                retrieve_candidates(broader_query),
-            ]
-        )
-        return docs, []
+        lists = [retrieve_candidates(question)]
+        if broader_query.strip().lower() != question.strip().lower():
+            lists.append(retrieve_candidates(broader_query))
+        docs = interleave_unique_documents(lists)
+        return cap_candidates_per_video(docs, max_per_video, max_candidates), []
 
     if strategy == "decomposition":
         subquestions = generate_subquestions(question) or [question]
-        docs = unique_documents([retrieve_candidates(sq) for sq in subquestions])
-        return docs, subquestions
+        docs = interleave_unique_documents([retrieve_candidates(sq) for sq in subquestions])
+        return cap_candidates_per_video(docs, max_per_video, max_candidates), subquestions
 
     if strategy == "rag_fusion":
-        queries = generate_fusion_queries(question) or [question]
+        generated = generate_fusion_queries(question)
+        queries = [question]
+        seen_q = {question.strip().lower()}
+        for q in generated:
+            cleaned = q.strip()
+            if cleaned and cleaned.lower() not in seen_q:
+                queries.append(cleaned)
+                seen_q.add(cleaned.lower())
+            if len(queries) >= 4:
+                break
         docs = reciprocal_rank_fusion([retrieve_candidates(q) for q in queries])
-        return docs, []
+        return cap_candidates_per_video(docs, max_per_video, max_candidates), []
 
     raise ValueError(f"Unknown retrieval strategy: {strategy}")
 
