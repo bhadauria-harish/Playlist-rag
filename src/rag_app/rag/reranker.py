@@ -150,10 +150,11 @@ def select_flexible_top_k(
     max_k: int | None = None,
     score_threshold: float | None = None,
     min_chunk_score: float | None = None,
+    relative_score_ratio: float | None = None,
     min_keep_k: int = 1,
     guaranteed_indices: set[int] | None = None,
 ) -> list[Document]:
-    """Select top-k reranked documents dynamically and prune low-score trailing noise."""
+    """Select top-k reranked chunks with relative noise pruning and guaranteed sub-query slots."""
     if not scored_docs:
         return []
 
@@ -167,6 +168,11 @@ def select_flexible_top_k(
         if min_chunk_score is None
         else min_chunk_score
     )
+    relative_score_ratio = float(
+        getattr(cfg, "RELATIVE_SCORE_RATIO", 0.50)
+        if relative_score_ratio is None
+        else relative_score_ratio
+    )
 
     if max_k < base_k:
         raise ValueError(
@@ -179,6 +185,9 @@ def select_flexible_top_k(
         reverse=True,
     )
 
+    top_score = float((indexed[0][1].metadata or {}).get("relevance_score", 0.0))
+    effective_floor = max(min_chunk_score, top_score * relative_score_ratio)
+
     high_score_count = sum(
         1
         for _, doc in indexed
@@ -186,24 +195,33 @@ def select_flexible_top_k(
     )
     selected_count = min(max(high_score_count, base_k), max_k)
 
+    guaranteed_set = guaranteed_indices or set()
+    guaranteed_items = [
+        (idx, doc)
+        for idx, doc in indexed
+        if idx in guaranteed_set
+        and float((doc.metadata or {}).get("relevance_score", 0.0)) >= min_chunk_score
+    ]
     qualifying = [
         (idx, doc)
         for idx, doc in indexed
-        if float((doc.metadata or {}).get("relevance_score", 0.0)) >= min_chunk_score
+        if idx not in guaranteed_set
+        and float((doc.metadata or {}).get("relevance_score", 0.0)) >= effective_floor
     ]
-    if len(qualifying) < min_keep_k:
+
+    if len(guaranteed_items) + len(qualifying) < min_keep_k:
         return [doc for _, doc in indexed[:min_keep_k]]
 
-    guaranteed_set = guaranteed_indices or set()
     picked: list[tuple[int, Document]] = []
     picked_ids: set[int] = set()
 
-    for idx, doc in qualifying:
-        if idx in guaranteed_set and len(picked) < max_k:
-            picked.append((idx, doc))
-            picked_ids.add(idx)
+    for idx, doc in guaranteed_items:
+        if len(picked) >= max_k:
+            break
+        picked.append((idx, doc))
+        picked_ids.add(idx)
 
-    target_k = max(selected_count, len(picked))
+    target_k = min(max(selected_count, len(picked)), max_k)
     for idx, doc in qualifying:
         if len(picked) >= target_k:
             break
