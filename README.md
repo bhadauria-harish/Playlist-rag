@@ -427,4 +427,6 @@ Contributions are welcome. Before submitting a change:
 
 ## License
 
-No license file is currently present in the repository. Add an appropriate `LICENSE` file before defining reuse terms for third parties.
+## License
+
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
